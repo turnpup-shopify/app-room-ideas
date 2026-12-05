@@ -54,7 +54,9 @@ export async function POST(request) {
       productType: p.productType,
       materials: p.materials,
       dimensions: p.dimensions,
-      images: p.images.slice(0, maxImages),
+      // Accessories send fewer reference photos so the furniture keeps most of the 14 slots
+      images: p.images.slice(0, p.accessory ? Math.min(2, maxImages) : maxImages),
+      ...(p.accessory && { accessory: true }),
     });
 
     const accessoriesList = config.accessories || [];

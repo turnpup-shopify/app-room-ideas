@@ -443,16 +443,22 @@
     }
   ],
   "accessories": [
-    "An alabaster mushroom table lamp glows softly on the side table.",
-    "A chrome lava lamp casts slow-moving light on the console.",
-    "A stack of oversized Rizzoli art books sits on the coffee table.",
-    "A pair of sculptural bronze candle holders with tapered cream candles sit on the tray.",
-    "A large organic travertine sculpture anchors the accent table.",
-    "A Le Labo Santal 26 candle in a matte black ceramic vessel burns on the side table.",
-    "An iridescent blown-glass vase catches prismatic light near the window.",
-    "A vintage Murano glass bowl is displayed as a decorative object on the shelf.",
-    "A lacquered red toadstool lamp with a heavy brass base sits on the nightstand.",
-    "Taschen Bauhaus Coffee Table Book"
+    "A short stack of large-format art books with linen spines sits on the nearest table.",
+    "Two hardcover books lie flat with a small object resting on top.",
+    "An open book rests face down beside a ceramic cup, as if someone just stepped away.",
+    "A loosely folded wool throw drapes over the arm of the nearest seat.",
+    "A chunky knit throw is tossed casually at the end of the bench or bed.",
+    "A linen throw in a muted tone hangs over the back of a chair.",
+    "A few branches of fresh greenery stand in water, cut long and slightly asymmetric.",
+    "A loose bunch of dried grasses adds height and soft texture.",
+    "A single sculptural stem leans in a narrow-necked vessel.",
+    "A cluster of pillar candles in varied heights glows softly.",
+    "Two tapered candles stand unlit, their wicks slightly blackened.",
+    "A small dish holds a pair of reading glasses and a set of keys.",
+    "A framed photograph leans casually against the wall rather than hanging.",
+    "A woven basket sits on the floor holding a folded blanket.",
+    "A small stack of magazines sits squared off on a lower shelf.",
+    "A ceramic cup and saucer rest on the table, half finished."
   ],
   "higgsfield": {
     "model": "nano_banana_2",
@@ -627,5 +633,6 @@
     "#ContemporaryConsoleTable",
     "#ContemporaryAccentChair",
     "#ContemporaryWallArt"
-  ]
+  ],
+  "accessoryProductCount": 2
 }

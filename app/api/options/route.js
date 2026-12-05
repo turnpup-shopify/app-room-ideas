@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { fetchScenes } from '../../../lib/promptBuilder.js';
 import { getConfig } from '../../../lib/config.js';
+import { STYLE_NAMES } from '../../../lib/styleProfiles.js';
 
 /**
  * GET /api/options
@@ -42,7 +43,8 @@ export async function GET() {
   } catch (err) {
     console.warn('[/api/options] Scene CSV fetch failed:', err.message);
 
-    // Fallback room types from config.json
+    // Fallbacks: the product design styles, and room types from config.json
+    styles = [...STYLE_NAMES].sort();
     try {
       roomTypes = config.productTypeCombinations.map((c) => c.name);
     } catch (_) {}
@@ -51,5 +53,6 @@ export async function GET() {
   const combinationNames = config.productTypeCombinations.map((c) => c.name);
   const accessoriesList = config.accessories || [];
 
-  return NextResponse.json({ styles, roomTypes, roomNames, combinationNames, accessoriesList });
+  // scenesLoaded tells the page to retry when the sheet couldn't be read
+  return NextResponse.json({ styles, roomTypes, roomNames, combinationNames, accessoriesList, scenesLoaded: roomNames.length > 0 });
 }

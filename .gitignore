@@ -26,3 +26,6 @@ vendor-feed/
 
 # OS
 .DS_Store
+
+# Facebook login token (Connect Facebook in the ad modal)
+meta-auth.json

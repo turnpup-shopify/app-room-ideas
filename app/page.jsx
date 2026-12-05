@@ -29,8 +29,8 @@ function badgeClass(style) {
 const SCENE_FIELDS = [
   { key: 'room_type',                   label: 'Room Type',        multiline: false },
   { key: 'room_details',                label: 'Room Details',     multiline: true  },
-  { key: 'furniture_types',             label: 'Furniture Types',  multiline: false },
-  { key: 'style_tags',                  label: 'Style Tags',       multiline: false },
+  { key: 'furniture_types',             label: 'Furniture Types',  multiline: false, sheetOnly: true },
+  { key: 'style_tags',                  label: 'Style Tags',       multiline: false, sheetOnly: true },
   { key: 'materials',                   label: 'Materials',        multiline: false },
   { key: 'lighting',                    label: 'Lighting',         multiline: false },
   { key: 'camera',                      label: 'Camera',           multiline: false },
@@ -52,6 +52,18 @@ const PRODUCT_FIDELITY_INSTRUCTION =
   'a narrow, delicate table must stay narrow and delicate, not become wider, chunkier, or more substantial. ' +
   'Preserve the exact thickness of table tops, the slenderness of legs and bases, and the overall visual weight of each piece.';
 
+// Added whenever a featured product is a mirror: without it the model renders the glass as a
+// window onto the wall behind it, with objects floating inside or straddling the frame.
+const MIRROR_REALISM_INSTRUCTION =
+  'Mirror realism: The mirror is real silvered glass, not a painted panel or an opening in the wall. ' +
+  'Its reflection shows what stands across the room from it, behind the camera, never a continuation of the wall it hangs on. ' +
+  'Keep the reflection quiet so it does not compete with the scene: one or two simple shapes in the room\'s own muted palette (a doorway, a plain wall with soft window light, the edge of a chair), slightly soft in focus, with no bright window glare, busy patterns, artwork, text, or people. ' +
+  'Shoot slightly off-axis, 15 to 30 degrees, so the reflection shows a different view from the scene in front of it, with perspective that matches the camera position. ' +
+  'Anything in front of the mirror, such as objects on a console below it, appears in the reflection reversed and at a consistent scale. ' +
+  'Nothing sits inside the glass or straddles the frame edge; every object rests on a real surface in front of the mirror. ' +
+  'The glass has a faint sheen, and the reflection is slightly dimmer and cooler than the room. ' +
+  'The camera, photographer, and studio lights are not visible in the reflection.';
+
 function assemblePromptFromScene(scene, itemList) {
   const parts = [];
   if (scene.room_type && scene.room_details) {
@@ -69,6 +81,7 @@ function assemblePromptFromScene(scene, itemList) {
   }
   parts.push(`Featured products: a ${itemList}.`);
   parts.push(PRODUCT_FIDELITY_INSTRUCTION);
+  if (/\bmirror/i.test(itemList))  parts.push(MIRROR_REALISM_INSTRUCTION);
   if (scene.materials)                   parts.push(`Materials: ${scene.materials}.`);
   if (scene.lighting)                    parts.push(`Lighting: ${scene.lighting}.`);
   if (scene.camera)                      parts.push(`Camera: ${scene.camera}.`);
@@ -84,23 +97,58 @@ function assemblePromptFromScene(scene, itemList) {
 // Used to rebuild the item list when the user toggles products on/off.
 function describeProduct(product) {
   const type = product.productType?.toLowerCase() || 'piece';
-  const singular = type.replace(/s$/i, '');
+  const singular = type
+    .replace(/ies$/i, 'y')
+    .replace(/(ch|sh|x|ss)es$/i, '$1')
+    .replace(/s$/i, '');
   const material = product.materials?.toLowerCase();
-  let desc = material
-    ? `${material.split(/[\s,/&]+/).filter(Boolean)[0]} ${singular}`
-    : singular;
+  // Lead material word; "faux" alone says nothing ("faux shagreen"), and skip one the type already has ("faux plant")
+    const words = material ? material.split(/[\s,/&]+/).filter(Boolean) : [];
+    let lead = words[0] === 'faux' && words[1] ? `faux ${words[1]}` : words[0];
+    if (lead && singular.includes(lead)) lead = '';
+    let desc = lead ? `${lead} ${singular}` : singular;
   if (product.dimensions) {
     desc += ` (${product.dimensions})`;
   }
   return desc;
 }
 
+function formatItemList(items) {
+  if (items.length <= 2) return items.join(' and ');
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
 function buildItemList(products, selectedIds) {
   const selected = products.filter((p) => selectedIds.has(p.id));
   if (selected.length === 0) return '';
-  const items = selected.map(describeProduct);
-  if (items.length <= 2) return items.join(' and ');
-  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+  const furniture = selected.filter((p) => !p.accessory).map(describeProduct);
+  const decor = selected.filter((p) => p.accessory).map(describeProduct);
+  if (furniture.length === 0) return formatItemList(decor);
+  const list = formatItemList(furniture);
+  return decor.length > 0
+    ? `${list}, styled with a ${decor.join(' and a ')} as decor placed naturally on and around them`
+    : list;
+}
+
+// ─── Scene shuffling ───────────────────────────────────────────────────────────
+// Fields that carry a style's look. Shuffles draw them only from scenes tagged with the
+// room's design style, so shuffling doesn't undo the style adaptation in buildPrompt.
+const STYLE_SCENE_KEYS = new Set(['room_details', 'materials', 'lighting', 'color_grade', 'negative_styling_rules', 'realism_constraints']);
+
+/** Values a shuffle of `key` can pick for `current` scene (from /api/scenes rows). */
+function shuffleCandidates(key, scenes, current) {
+  const listHas = (list, value) => (list || '').split(',').some((v) => v.trim().toLowerCase() === String(value).trim().toLowerCase());
+  let pool = scenes;
+  if (STYLE_SCENE_KEYS.has(key) && current.design_style) {
+    pool = scenes.filter((s) => listHas(s.style_tags, current.design_style));
+  }
+  if (key === 'room_details') {
+    // Keep the room type: room details from a kitchen scene don't fit a bedroom's products
+    const rooms = (current.room_type || '').split(',').map((t) => t.trim()).filter(Boolean);
+    const sameRoom = pool.filter((s) => rooms.some((r) => listHas(s.room_type, r)));
+    if (sameRoom.length > 0) pool = sameRoom;
+  }
+  return pool.map((s) => s[key]).filter((v) => v && v !== current[key]);
 }
 
 // ─── Higgsfield generation queue ───────────────────────────────────────────────
@@ -146,13 +194,14 @@ const IMAGE_FORMATS = [
 const PIN_TITLE_MAX = 100;
 
 // Appended to the prompt for a Pinterest 2:3 render when exactly one product is featured
-function singleProductPinFraming(productName) {
+function singleProductPinFraming(productName, isMirror = false) {
   return 'FINAL FRAMING (overrides any earlier camera or room description):\n' +
     `Crop the scene to the ${productName} only.\n` +
     'Product fills 50 to 70 percent of frame height, fully visible.\n' +
     'Keep only the wall and floor directly behind it\n' +
     'and at most one supporting object.\n' +
     'Treat every other furniture piece above as off camera.\n' +
+    (isMirror ? 'Off-camera pieces still show in the mirror\'s reflection: it reflects the room behind the camera, not this wall.\n' : '') +
     '2:3 vertical. No wide shot.';
 }
 
@@ -190,6 +239,32 @@ function textOverlayInstructions(headline, styleIndex = 0) {
     'Do not cover the featured products. No other words, logos, or watermarks anywhere in the image.';
 }
 
+// ─── Browser downloads ──────────────────────────────────────────────────────────
+/** Save a blob through the browser's normal download (lands in ~/Downloads). */
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // Revoking right after click can cancel the download in Safari
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** Download a rendered image with its metadata stripped (through /api/clean-image). */
+async function downloadImage(imageUrl, filename) {
+  const res = await fetch(`/api/clean-image?url=${encodeURIComponent(imageUrl)}`);
+  if (!res.ok) throw new Error((await res.text()) || `Download failed (${res.status})`);
+  downloadBlob(await res.blob(), filename);
+}
+
+/** File name (no extension) for a room's image, e.g. "coastal-bedroom-2x3". */
+function roomImageName(style, combinationName, aspect) {
+  return `${style}-${combinationName}-${aspect.replace(':', 'x')}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
 const PIN_DESCRIPTION_MAX = 500;
 const PIN_ALT_MAX = 500;
 
@@ -203,8 +278,10 @@ function PinterestIcon({ className }) {
 }
 
 // ─── RoomCard ─────────────────────────────────────────────────────────────────
-function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], featuredProductHandles = [], pinterestConnected = false, pinterestBoard = null, pinterestBoards = [], onPinterestAuthError, onPinSavedForLater, pinLog = () => {} }) {
+function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], generatedWith = {}, pinterestConnected = false, pinterestBoard = null, pinterestBoards = [], onPinterestAuthError, onPinSavedForLater, pinLog = () => {}, bulkRequest = null, onImage, onBulkSettled }) {
   const [prompt, setPrompt] = useState(room.prompt);
+  const [autoPrompt, setAutoPrompt] = useState(room.prompt); // last prompt built from scene + products
+  const [replacedEdit, setReplacedEdit] = useState(null); // hand-edited prompt a rebuild replaced (for Undo)
   const [scene, setScene] = useState(room.scene);
   const [sceneOpen, setSceneOpen] = useState(false);
   const [productsOpen, setProductsOpen] = useState(false);
@@ -220,6 +297,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
   // Per-slot alternative index: -1 = original product, 0+ = index into alternatives array
   const [activeAlts, setActiveAlts] = useState(() => new Map());
   const [selectedIds, setSelectedIds] = useState(() => new Set(room.products.map((p) => p.id)));
+  // Filters this card was generated with, so later filter-bar changes don't leak into it
+  const featuredProductHandles = generatedWith.featuredHandles ?? [];
 
   // Derive the currently-displayed product per slot
   const activeProducts = products.map((original, i) => {
@@ -251,6 +330,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
   const [galleryStatus, setGalleryStatus] = useState({});
   const [savingPin, setSavingPin] = useState(false);
   const [pinSaved, setPinSaved] = useState(false);
+  const [fbAd, setFbAd] = useState(null); // Facebook ad draft while its review modal is open
+  const [fbAdCreated, setFbAdCreated] = useState(null); // { adsManagerUrl } once a paused ad exists for this image
   const [pinError, setPinError] = useState(null);
   // Pinterest publish state
   const [pinPosting, setPinPosting] = useState(false);
@@ -272,6 +353,19 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
 
   const promptEdited = prompt !== room.prompt;
 
+  // Rebuild the prompt from scene + products. Hand edits are replaced (so the image always
+  // matches the card) but kept for Undo.
+  function applyPrompt(next) {
+    if (prompt !== autoPrompt) setReplacedEdit(prompt);
+    setAutoPrompt(next);
+    setPrompt(next);
+  }
+
+  function rebuildPrompt(nextScene) {
+    const itemList = buildItemList(activeProducts, selectedIds) || room.itemList;
+    if (itemList) applyPrompt(assemblePromptFromScene(nextScene, itemList));
+  }
+
   // Toggle a product in/out of the scene; rebuild itemList and prompt.
   function toggleProduct(id) {
     const next = new Set(selectedIds);
@@ -283,7 +377,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
     }
     setSelectedIds(next);
     const newItemList = buildItemList(activeProducts, next);
-    if (newItemList) setPrompt(assemblePromptFromScene(scene, newItemList));
+    if (newItemList) applyPrompt(assemblePromptFromScene(scene, newItemList));
   }
 
   // Cycle to a different alternative for a slot
@@ -320,7 +414,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
         i === slotIndex ? newProduct : p
       );
       const newItemList = buildItemList(updatedProducts, next);
-      if (newItemList) setPrompt(assemblePromptFromScene(scene, newItemList));
+      if (newItemList) applyPrompt(assemblePromptFromScene(scene, newItemList));
     }
   }
 
@@ -328,12 +422,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
   function updateSceneField(key, value) {
     const newScene = { ...scene, [key]: value };
     setScene(newScene);
-    const currentItemList = buildItemList(activeProducts, selectedIds);
-    if (currentItemList) {
-      setPrompt(assemblePromptFromScene(newScene, currentItemList));
-    } else if (room.itemList) {
-      setPrompt(assemblePromptFromScene(newScene, room.itemList));
-    }
+    rebuildPrompt(newScene);
   }
 
   // Fetch all scene templates (lazy — first time scene breakdown opens or randomize is clicked)
@@ -354,9 +443,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
     const scenes = await ensureAllScenes();
     if (!scenes || scenes.length === 0) return;
     // Collect non-empty values for this field (excluding current value)
-    const candidates = scenes
-      .map((s) => s[key])
-      .filter((v) => v && v !== scene[key]);
+    const candidates = shuffleCandidates(key, scenes, scene);
     if (candidates.length === 0) return;
     const pick = candidates[Math.floor(Math.random() * candidates.length)];
     updateSceneField(key, pick);
@@ -367,9 +454,10 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
     try {
       const body = {
         style: room.style,
-        productCount: products.length,
+        productCount: products.filter((p) => !p.accessory).length,
       };
       if (targetRoomType) body.roomType = targetRoomType;
+      body.promptOverrides = { lighting: generatedWith.lighting, camera: generatedWith.camera, mode: generatedWith.mode };
       const activeHandles = featuredProductHandles.filter(h => h.trim());
       if (activeHandles.length > 0) body.featuredProductHandles = activeHandles;
       const res = await fetch('/api/rooms/reshuffle', {
@@ -386,8 +474,11 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
       const newSelected = new Set(data.products.map((p) => p.id));
       setSelectedIds(newSelected);
 
+      // New combination → new scene that fits it; keep the accessories picked on this card
+      const nextScene = data.scene ? { ...data.scene, accessories: scene?.accessories ?? data.scene.accessories } : scene;
+      if (data.scene) setScene(nextScene);
       const newItemList = buildItemList(data.products, newSelected);
-      if (newItemList) setPrompt(assemblePromptFromScene(scene, newItemList));
+      if (newItemList) applyPrompt(nextScene ? assemblePromptFromScene(nextScene, newItemList) : data.prompt);
 
       setGeneratedImage(null);
       setPublished(false);
@@ -405,6 +496,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
     setProducts(room.products);
     setCombinationName(room.combinationName);
     setPrompt(room.prompt);
+    setAutoPrompt(room.prompt);
+    setReplacedEdit(null);
     setScene(room.scene);
     setSyncStatus(null);
     setActiveAlts(new Map());
@@ -424,7 +517,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
     const featured = featuredHandles.length === 1 && selectedProducts.find((p) => p.handle === featuredHandles[0]);
     const framedPrompt = [
       prompt,
-      aspectRatio === '2:3' && featured && singleProductPinFraming(featured.title),
+      aspectRatio === '2:3' && featured && singleProductPinFraming(featured.title, /mirror/i.test(`${featured.productType} ${featured.title}`)),
       headline && textOverlayInstructions(headline, nextOverlayStyle()),
     ].filter(Boolean).join('\n\n');
     const body = JSON.stringify({
@@ -506,6 +599,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
       onImage: (url) => {
         setGeneratedImage(url);
         setImageAspect(aspect);
+        onImage?.({ url, aspect, name: roomImageName(room.style, combinationName, aspect) });
+        setFbAdCreated(null);
         setPinPosted(null);
         setPinSavedForLater(false);
         setPublished(false);
@@ -513,6 +608,14 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
       },
     });
   }
+
+  // "Create all images" on the page: render this card in the requested format
+  useEffect(() => {
+    if (!bulkRequest) return;
+    if (generating || genQueued) { onBulkSettled?.(); return; }
+    generateImage(bulkRequest.aspect).finally(() => onBulkSettled?.());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bulkRequest?.id]);
 
   async function addImageToProduct() {
     const product = activeProducts.find((p) => p.id === galleryProductId);
@@ -597,21 +700,60 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
     }
   }
 
+  // Facebook ad review: draft copy with Claude, pick an ad set, create the ad paused
+  async function openFacebookAd() {
+    const selectedProducts = activeProducts.filter((p) => selectedIds.has(p.id));
+    const featured = featuredProductHandles.filter((h) => h.trim());
+    const heroHandle = featured.length === 1 && selectedProducts.some((p) => p.handle === featured[0]) ? featured[0] : undefined;
+    setFbAd({
+      imageUrl: generatedImage,
+      name: `${room.style} ${combinationName} ${new Date().toISOString().slice(0, 10)}`,
+      primaryText: '', headline: '', description: '', link: '', cta: 'SHOP_NOW',
+      loading: true, error: null, busy: false,
+    });
+    try {
+      const res = await fetch('/api/meta/copy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageUrl: generatedImage,
+          style: room.style,
+          roomType: scene?.room_type || combinationName,
+          heroHandle,
+          products: selectedProducts.map((p) => ({ title: p.title, handle: p.handle, productType: p.productType, materials: p.materials, dimensions: p.dimensions })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Could not draft ad copy');
+      setFbAd((d) => d && { ...d, ...data, loading: false });
+    } catch (err) {
+      setFbAd((d) => d && { ...d, loading: false, error: err.message });
+    }
+  }
+
+  async function createFacebookAd(draft) {
+    setFbAd((d) => ({ ...d, busy: true, error: null }));
+    try {
+      const res = await fetch('/api/meta/ad', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Creating the ad failed');
+      setFbAdCreated(data);
+      setFbAd(null);
+    } catch (err) {
+      setFbAd((d) => d && { ...d, busy: false, error: err.message });
+    }
+  }
+
   async function savePin(imageUrl) {
-    if (!imageUrl || savingPin || pinSaved) return;
+    if (!imageUrl || savingPin) return;
     setSavingPin(true);
     setPinError(null);
     try {
-      const filename = `${room.style}-${combinationName}`
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-') + `-${Date.now()}`;
-      const res = await fetch('/api/save-pin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageUrl, filename }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Save failed');
+      await downloadImage(imageUrl, `${roomImageName(room.style, combinationName, imageAspect)}.jpg`);
       setPinSaved(true);
     } catch (err) {
       setPinError(err.message);
@@ -829,22 +971,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
             {IMAGE_FORMATS.find((f) => f.aspect === imageAspect)?.label ?? 'Image'} · {imageAspect}
           </span>
           <button
-            onClick={async () => {
-              try {
-                // Download through the server so the file has its metadata stripped
-                const res = await fetch(`/api/clean-image?url=${encodeURIComponent(generatedImage)}`);
-                if (!res.ok) throw new Error(await res.text());
-                const blob = await res.blob();
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${room.style}-${combinationName}`.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.jpg';
-                a.click();
-                URL.revokeObjectURL(url);
-              } catch {
-                window.open(generatedImage, '_blank');
-              }
-            }}
+            onClick={() => savePin(generatedImage)}
             className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity"
             title="Save image"
           >
@@ -1034,6 +1161,9 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
                   </>
                 )}
               </div>
+              {product.accessory && (
+                <span className="text-[10px] font-medium uppercase tracking-wide text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">Accessory</span>
+              )}
               <p className="text-xs text-stone-600 text-center leading-tight line-clamp-2 w-full">
                 {product.title}
               </p>
@@ -1125,6 +1255,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-medium text-stone-700 truncate">{product.title}</p>
                     <p className="text-[10px] text-stone-400 truncate">
+                      {product.accessory && <span className="text-amber-700">Accessory · </span>}
                       {product.productType}
                       {product.materials ? ` · ${product.materials}` : ''}
                     </p>
@@ -1188,9 +1319,23 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
         </div>
         <textarea
           value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
+          onChange={(e) => { setPrompt(e.target.value); setReplacedEdit(null); }}
           className="w-full h-40 text-xs text-stone-700 bg-stone-50 border border-stone-200 rounded-lg p-3 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300 font-mono leading-relaxed"
         />
+        {replacedEdit !== null && (
+          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+            <span>Prompt rebuilt from the scene and products; your hand edits were replaced.</span>
+            <span className="flex gap-2 shrink-0">
+              <button
+                onClick={() => { setPrompt(replacedEdit); setReplacedEdit(null); }}
+                className="font-medium hover:text-amber-900"
+              >
+                Undo
+              </button>
+              <button onClick={() => setReplacedEdit(null)} className="text-amber-500 hover:text-amber-700">✕</button>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Scene breakdown (only shown when CSV data is available) */}
@@ -1220,18 +1365,14 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
                   if (!scenes || scenes.length === 0) return;
                   const newScene = { ...scene };
                   for (const { key } of SCENE_FIELDS) {
-                    const candidates = scenes.map((s) => s[key]).filter(Boolean);
+                    if (key === 'room_type') continue; // keep the room type the products were picked for
+                    const candidates = shuffleCandidates(key, scenes, scene);
                     if (candidates.length > 0) {
                       newScene[key] = candidates[Math.floor(Math.random() * candidates.length)];
                     }
                   }
                   setScene(newScene);
-                  const currentItemList = buildItemList(activeProducts, selectedIds);
-                  if (currentItemList) {
-                    setPrompt(assemblePromptFromScene(newScene, currentItemList));
-                  } else if (room.itemList) {
-                    setPrompt(assemblePromptFromScene(newScene, room.itemList));
-                  }
+                  rebuildPrompt(newScene);
                 }}
                 className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-stone-100 text-stone-500 hover:bg-stone-200 hover:text-stone-700 transition-colors"
               >
@@ -1240,12 +1381,17 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
                 </svg>
                 Shuffle All Fields
               </button>
-              {SCENE_FIELDS.map(({ key, label, multiline }) => (
+              {SCENE_FIELDS.map(({ key, label, multiline, sheetOnly }) => (
                 <div key={key}>
                   <div className="flex items-center gap-1.5 mb-1">
                     <label className="text-xs font-medium text-stone-400">
                       {label}
                     </label>
+                    {sheetOnly && (
+                      <span className="text-[10px] text-stone-400 bg-stone-100 rounded px-1" title="Saved with Sync to Sheet; not used in the image prompt">
+                        sheet only
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => randomizeField(key)}
@@ -1569,15 +1715,34 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
           )}
           <button
             onClick={() => savePin(generatedImage)}
-            disabled={savingPin || pinSaved}
+            disabled={savingPin}
             className={`w-full text-sm font-medium py-2 rounded-lg transition-colors ${
               pinSaved
-                ? 'bg-green-100 text-green-800 cursor-default'
+                ? 'bg-green-100 text-green-800 hover:bg-green-200'
                 : 'bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-50 disabled:cursor-wait'
             }`}
           >
-            {pinSaved ? 'Saved to Downloads' : savingPin ? 'Saving…' : 'Save to Downloads'}
+            {savingPin ? 'Downloading…' : pinSaved ? 'Downloaded · Download again' : 'Download Image'}
           </button>
+          {/* Facebook ad: 4:5 is Meta's preferred feed size */}
+          {imageAspect === '4:5' && (fbAdCreated ? (
+            <a
+              href={fbAdCreated.adsManagerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full text-center text-sm font-medium py-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 transition-colors"
+            >
+              Paused ad created · Open in Ads Manager
+            </a>
+          ) : (
+            <button
+              onClick={openFacebookAd}
+              className="w-full text-sm font-medium py-2 rounded-lg bg-[#1877F2] text-white hover:bg-[#166fe5] flex items-center justify-center gap-2 transition-colors"
+            >
+              <FacebookIcon className="w-4 h-4" />
+              Create Facebook Ad
+            </button>
+          ))}
           {/* Publish to Pinterest */}
           {pinPostError && !['__auth__', '__scope__', '__trial__'].includes(pinPostError) && (
             <p className="text-xs text-red-600">{pinPostError}</p>
@@ -1650,6 +1815,14 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], fea
       )}
 
       {/* Pin review modal */}
+      {fbAd && (
+        <FacebookAdModal
+          draft={fbAd}
+          onChange={setFbAd}
+          onClose={() => !fbAd.busy && setFbAd(null)}
+          onCreate={createFacebookAd}
+        />
+      )}
       {pinDraft && (
         <PinReviewModal
           draft={pinDraft}
@@ -1700,6 +1873,202 @@ function pinErrorCode(data) {
   if (data.scopeError) return '__scope__';
   if (data.authError) return '__auth__';
   return data.error ?? 'Pinterest publish failed';
+}
+
+function FacebookIcon({ className }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+      <path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.04V9.41c0-3.02 1.8-4.7 4.54-4.7 1.31 0 2.68.24 2.68.24v2.97h-1.5c-1.5 0-1.96.93-1.96 1.89v2.26h3.32l-.53 3.5h-2.8V24C19.62 23.1 24 18.1 24 12.07z"/>
+    </svg>
+  );
+}
+
+// Meta feed limits (lib/adCopy.js, prompts/facebook-ad-guide.md)
+const AD_PRIMARY_MAX = 125;
+const AD_HEADLINE_MAX = 40;
+const AD_DESCRIPTION_MAX = 30;
+const AD_CTAS = [['SHOP_NOW', 'Shop now'], ['LEARN_MORE', 'Learn more'], ['SEE_MORE', 'See more']];
+
+/** Review Facebook ad copy, pick an ad set, and create the ad paused (POST /api/meta/ad). */
+function FacebookAdModal({ draft, onChange, onClose, onCreate }) {
+  const set = (key) => (e) => onChange((d) => ({ ...d, [key]: e.target.value }));
+  const [meta, setMeta] = useState(null); // /api/meta/status response
+  const [adsetId, setAdsetId] = useState(() => {
+    try { return localStorage.getItem('fbAdSet') || ''; } catch { return ''; }
+  });
+
+  const loadStatus = useCallback(() => {
+    fetch('/api/meta/status')
+      .then((r) => r.json())
+      .then((data) => {
+        setMeta(data);
+        // Forget a remembered ad set that no longer exists
+        setAdsetId((id) => (data.adSets?.some((s) => s.id === id) ? id : data.adSets?.[0]?.id ?? ''));
+      })
+      .catch((err) => setMeta({ configured: false, missing: [], adSets: [], pages: [], auth: {}, error: err.message }));
+  }, []);
+
+  // Recheck when the window regains focus (after finishing Facebook Login in the other tab)
+  useEffect(() => {
+    loadStatus();
+    window.addEventListener('focus', loadStatus);
+    return () => window.removeEventListener('focus', loadStatus);
+  }, [loadStatus]);
+
+  async function connect() {
+    const data = await fetch('/api/meta/auth').then((r) => r.json()).catch((err) => ({ error: err.message }));
+    if (data.authUrl) window.open(data.authUrl, '_blank');
+    else setMeta((m) => ({ ...m, error: data.error }));
+  }
+
+  async function disconnectFacebook() {
+    await fetch('/api/meta/disconnect', { method: 'POST' });
+    loadStatus();
+  }
+
+  async function choosePage(pageId) {
+    await fetch('/api/meta/page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pageId }) });
+    loadStatus();
+  }
+
+  const auth = meta?.auth ?? {};
+
+  const counter = (value, max) => (
+    <span className={`text-[11px] ${value.length > max ? 'text-red-600 font-medium' : 'text-stone-400'}`}>{value.length}/{max}</span>
+  );
+  const overLimit = draft.primaryText.length > AD_PRIMARY_MAX || draft.headline.length > AD_HEADLINE_MAX || draft.description.length > AD_DESCRIPTION_MAX;
+  const ready = meta?.configured && adsetId && draft.primaryText.trim() && draft.headline.trim() && /^https:\/\//.test(draft.link);
+  const blocked = draft.loading || draft.busy || !ready;
+  const inputClass = 'w-full text-sm text-stone-800 border border-stone-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-blue-400';
+
+  function create() {
+    try { localStorage.setItem('fbAdSet', adsetId); } catch {}
+    onCreate({ ...draft, adsetId });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto flex flex-col sm:flex-row">
+        {/* Feed-style preview */}
+        <div className="sm:w-72 shrink-0 bg-stone-100 p-4">
+          <div className="bg-white rounded-lg overflow-hidden border border-stone-200 text-[12px]">
+            <p className="px-3 py-2 text-stone-800 whitespace-pre-wrap">{draft.primaryText || <span className="text-stone-300">Primary text</span>}</p>
+            <img src={draft.imageUrl} alt="Ad image" className="w-full" style={{ aspectRatio: '4/5', objectFit: 'cover' }} />
+            <div className="px-3 py-2 bg-stone-50 flex items-center gap-2">
+              <div className="flex-1 min-w-0">
+                <p className="text-[10px] uppercase text-stone-400">htgtfurniture.com</p>
+                <p className="font-semibold text-stone-800 truncate">{draft.headline || 'Headline'}</p>
+                {draft.description && <p className="text-stone-500 truncate">{draft.description}</p>}
+              </div>
+              <span className="shrink-0 bg-stone-200 text-stone-800 font-medium px-2 py-1 rounded">
+                {AD_CTAS.find(([v]) => v === draft.cta)?.[1]}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Fields */}
+        <div className="flex-1 p-5 space-y-4">
+          <h3 className="text-base font-semibold text-stone-800 flex items-center gap-2">
+            <FacebookIcon className="w-4 h-4 text-[#1877F2]" />
+            Create Facebook ad
+          </h3>
+
+          {/* Connection */}
+          {meta && !auth.connected && (
+            <div className="text-xs text-blue-900 bg-blue-50 border border-blue-200 rounded-lg p-3 space-y-2">
+              <p>{auth.expired ? 'Your Facebook login expired. Connect again.' : 'Connect Facebook to create ads.'}</p>
+              {auth.canLogin ? (
+                <button onClick={connect} className="text-xs font-medium px-3 py-1.5 rounded-md bg-[#1877F2] text-white hover:bg-[#166fe5]">Connect Facebook</button>
+              ) : (
+                <p className="text-amber-800">Add META_APP_ID and META_APP_SECRET to .env.local and restart the dev server.</p>
+              )}
+            </div>
+          )}
+          {auth.connected && (
+            <div className="flex items-center justify-between text-[11px] text-stone-500">
+              <span>
+                Connected{auth.userName ? ` as ${auth.userName}` : ''}
+                {auth.expiresAt ? ` · login good until ${new Date(auth.expiresAt).toLocaleDateString()}` : ''}
+              </span>
+              {auth.source === 'login' && <button onClick={disconnectFacebook} className="text-stone-400 hover:text-stone-600">Disconnect</button>}
+            </div>
+          )}
+          {auth.connected && meta.pages?.length > 1 && (
+            <div>
+              <label className="block text-xs font-medium text-stone-500 mb-1">Facebook Page</label>
+              <select value={auth.pageId || ''} onChange={(e) => choosePage(e.target.value)} className={`${inputClass} bg-white`}>
+                {!auth.pageId && <option value="">Choose the Page ads run as…</option>}
+                {meta.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </div>
+          )}
+          {auth.connected && meta?.missing?.length > 0 && (
+            <p className="text-xs text-amber-700">Still needed: {meta.missing.join(', ')}.</p>
+          )}
+          {meta?.error && <p className="text-xs text-red-600">Facebook: {meta.error}</p>}
+          {draft.loading && <p className="text-xs text-stone-400">Drafting copy from the image…</p>}
+
+          <div>
+            <label className="flex justify-between text-xs font-medium text-stone-500 mb-1">Ad set {!meta && <span className="text-stone-400 font-normal">Loading…</span>}</label>
+            <select value={adsetId} onChange={(e) => setAdsetId(e.target.value)} disabled={!meta?.adSets?.length} className={`${inputClass} bg-white`}>
+              {!meta?.adSets?.length && <option value="">{auth.connected ? 'No ad sets found. Create one in Ads Manager.' : 'Not connected'}</option>}
+              {meta?.adSets?.map((s) => (
+                <option key={s.id} value={s.id}>{s.campaign} › {s.name}{s.status !== 'ACTIVE' ? ` (${s.status.toLowerCase().replace(/_/g, ' ')})` : ''}</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-stone-400 mt-1">The ad is created paused in this ad set. Budget, targeting, and placements stay as set in Ads Manager.</p>
+          </div>
+
+          <div>
+            <label className="flex justify-between text-xs font-medium text-stone-500 mb-1">Primary text {counter(draft.primaryText, AD_PRIMARY_MAX)}</label>
+            <textarea value={draft.primaryText} onChange={set('primaryText')} rows={3} className={inputClass} />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="flex justify-between text-xs font-medium text-stone-500 mb-1">Headline {counter(draft.headline, AD_HEADLINE_MAX)}</label>
+              <input value={draft.headline} onChange={set('headline')} className={inputClass} />
+            </div>
+            <div>
+              <label className="flex justify-between text-xs font-medium text-stone-500 mb-1">Description {counter(draft.description, AD_DESCRIPTION_MAX)}</label>
+              <input value={draft.description} onChange={set('description')} className={inputClass} />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-stone-500 mb-1">Website</label>
+              <input value={draft.link} onChange={set('link')} placeholder="https://htgtfurniture.com/products/…" className={inputClass} />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-stone-500 mb-1">Button</label>
+              <select value={draft.cta} onChange={set('cta')} className={`${inputClass} bg-white`}>
+                {AD_CTAS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-stone-500 mb-1">Ad name (Ads Manager only)</label>
+            <input value={draft.name} onChange={set('name')} className={inputClass} />
+          </div>
+
+          {overLimit && <p className="text-xs text-amber-700">Over Meta's recommended length. It still posts, but Facebook cuts it off with "See more".</p>}
+          {draft.error && <p className="text-xs text-red-600">{draft.error}</p>}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button onClick={onClose} disabled={draft.busy} className="text-sm px-4 py-2 rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-50">Cancel</button>
+            <button
+              onClick={create}
+              disabled={blocked}
+              className="text-sm font-medium px-4 py-2 rounded-lg bg-[#1877F2] text-white hover:bg-[#166fe5] disabled:opacity-50 transition-colors"
+            >
+              {draft.busy ? 'Creating…' : 'Create paused ad'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function PinReviewModal({ draft, onChange, boards = [], busy, error, onClose, onRedraft, onPost, onSave, saveLabel }) {
@@ -2720,6 +3089,10 @@ function TagInput({ tags, onChange, placeholder }) {
 export default function Page() {
   const [mode, setMode] = useState('standard'); // 'standard' | 'fantasy' | 'pinterest'
   const [rooms, setRooms] = useState([]);
+  const [roomImages, setRoomImages] = useState({}); // card index → { url, aspect, name } of its latest image
+  const [bulk, setBulk] = useState(null); // { id, aspect, total, done } while "Create all images" runs
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const [zipping, setZipping] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [styleOptions, setStyleOptions] = useState([]);
@@ -2727,6 +3100,7 @@ export default function Page() {
   const [combinationNames, setCombinationNames] = useState([]);
   const [accessoriesList, setAccessoriesList] = useState([]);
   const [roomNameOptions, setRoomNameOptions] = useState([]);
+  const [generatedWith, setGeneratedWith] = useState({}); // filters used for the rooms on screen
   const [filters, setFilters] = useState({
     designStyle: '',
     roomType: '',
@@ -3007,17 +3381,55 @@ export default function Page() {
   }, [fetchPinterestStatus]);
 
   useEffect(() => {
-    fetch('/api/options')
-      .then((r) => r.json())
-      .then((data) => {
+    // Retry while the scene sheet can't be read (slow Google Sheets fetch, dev server recompiling)
+    let cancelled = false;
+    let timer;
+    async function loadOptions(attempt = 0) {
+      try {
+        const data = await fetch('/api/options').then((r) => r.json());
+        if (cancelled) return;
         setStyleOptions(data.styles ?? []);
         setRoomTypeOptions(data.roomTypes ?? []);
         setRoomNameOptions(data.roomNames ?? []);
         setCombinationNames(data.combinationNames ?? []);
         setAccessoriesList(data.accessoriesList ?? []);
-      })
-      .catch(() => {});
+        if (data.scenesLoaded !== false) return;
+        console.warn('[options] Scene sheet unavailable, retrying');
+      } catch (err) {
+        console.warn('[options] Load failed:', err.message);
+      }
+      if (!cancelled && attempt < 5) timer = setTimeout(() => loadOptions(attempt + 1), 3000 * (attempt + 1));
+    }
+    loadOptions();
+    return () => { cancelled = true; clearTimeout(timer); };
   }, []);
+
+  function createAllImages(aspect) {
+    setBulkMenuOpen(false);
+    setBulk({ id: Date.now(), aspect, total: rooms.length, done: 0 });
+  }
+
+  // Zip of just the rendered images (metadata stripped), saved through the browser
+  async function downloadAllImages() {
+    const images = Object.keys(roomImages).sort((a, b) => a - b).map((i) => roomImages[i]);
+    if (images.length === 0) return;
+    setZipping(true);
+    try {
+      const res = await fetch('/api/download-images', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ images }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const skipped = Number(res.headers.get('X-Skipped') || 0);
+      downloadBlob(await res.blob(), `room-images-${new Date().toISOString().slice(0, 10)}.zip`);
+      if (skipped) alert(`${skipped} image${skipped === 1 ? '' : 's'} couldn't be fetched and were left out.`);
+    } catch (err) {
+      alert(`Download failed: ${err.message}`);
+    } finally {
+      setZipping(false);
+    }
+  }
 
   function setFilter(key, value) {
     setFilters((f) => ({ ...f, [key]: value }));
@@ -3096,6 +3508,8 @@ export default function Page() {
     setLoading(true);
     setError(null);
     setRooms([]);
+    setRoomImages({});
+    setBulk(null);
 
     const activeFilters = Object.fromEntries(
       Object.entries(source).filter(([k, v]) => {
@@ -3106,6 +3520,7 @@ export default function Page() {
     const nonEmptyHandles = source.featuredProducts.filter(p => p).map(p => p.handle);
     if (nonEmptyHandles.length > 0) activeFilters.featuredProducts = nonEmptyHandles;
     if (mode !== 'standard') activeFilters.mode = mode;
+    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode });
 
     try {
       const res = await fetch('/api/rooms', {
@@ -3411,6 +3826,18 @@ export default function Page() {
                     <span className="text-sm font-medium text-stone-700">Add Scene</span>
                     <span className="text-[10px] text-stone-400">From a room photo</span>
                   </button>
+
+                  {/* Scenes sheet row (published, read-only view of the scene library) */}
+                  <a
+                    href="https://docs.google.com/spreadsheets/d/e/2PACX-1vTjHCJEc5XQvvRp46F_aDH0trJc1AAYaW1SZsnKcGI7WFcgBVrgMlWfvnj4MsSU-33xjL-VZE7XRmQk/pubhtml"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center justify-between w-full px-4 py-3 hover:bg-stone-50 transition-colors text-left border-t border-stone-100"
+                  >
+                    <span className="text-sm font-medium text-stone-700">View Scenes</span>
+                    <span className="text-[10px] text-stone-400">Scene sheet ↗</span>
+                  </a>
 
                   {/* Vendor demand row */}
                   <button
@@ -3945,6 +4372,52 @@ export default function Page() {
             {rooms.length} room{rooms.length !== 1 ? 's' : ''} generated
           </span>
         )}
+
+        {rooms.length > 0 && !loading && (
+          <div className="ml-auto flex items-center gap-2">
+            <div className="relative">
+              <button
+                onClick={() => setBulkMenuOpen((o) => !o)}
+                disabled={!!bulk && bulk.done < bulk.total}
+                className="px-4 py-3 bg-violet-600 text-white text-sm font-medium rounded-xl hover:bg-violet-500 disabled:opacity-60 disabled:cursor-wait transition-colors"
+              >
+                {bulk && bulk.done < bulk.total
+                  ? `Creating ${bulk.aspect} images ${bulk.done}/${bulk.total}…`
+                  : 'Create All Images ▾'}
+              </button>
+              {bulkMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setBulkMenuOpen(false)} />
+                  <div className="absolute right-0 top-full mt-2 z-20 w-60 bg-white rounded-xl shadow-lg border border-stone-200 p-1.5">
+                    <p className="px-2.5 pt-1 pb-2 text-[11px] text-stone-400">One image per room ({rooms.length}), 2 at a time. Replaces each card's current image.</p>
+                    {IMAGE_FORMATS.map((f) => (
+                      <button
+                        key={f.aspect}
+                        onClick={() => createAllImages(f.aspect)}
+                        className="w-full flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-violet-50 text-left transition-colors"
+                      >
+                        <span className="w-7 h-9 flex items-center justify-center shrink-0">
+                          <span className="block border-2 border-violet-500 rounded-sm" style={{ aspectRatio: f.aspect.replace(':', '/'), height: '100%' }} />
+                        </span>
+                        <span className="flex-1">
+                          <span className="block text-sm font-medium text-stone-800">{f.label} <span className="text-stone-400 font-normal">{f.aspect.replace(':', '×')}</span></span>
+                          <span className="block text-[11px] text-stone-400">{f.hint}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            <button
+              onClick={downloadAllImages}
+              disabled={zipping || Object.keys(roomImages).length === 0}
+              className="px-4 py-3 bg-stone-900 text-white text-sm font-medium rounded-xl hover:bg-stone-700 disabled:opacity-40 transition-colors"
+            >
+              {zipping ? 'Zipping…' : `Download All Images (${Object.keys(roomImages).length})`}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Error */}
@@ -3967,7 +4440,11 @@ export default function Page() {
       {!loading && rooms.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {rooms.map((room, i) => (
-            <RoomCard key={`${room.style}-${i}`} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} featuredProductHandles={filters.featuredProducts.filter(p => p).map(p => p.handle)} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards} onPinSavedForLater={fetchSavedPins} onPinterestAuthError={fetchPinterestStatus} pinLog={pinLog} />
+            <RoomCard key={`${room.style}-${i}`} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} generatedWith={generatedWith} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards} onPinSavedForLater={fetchSavedPins} onPinterestAuthError={fetchPinterestStatus} pinLog={pinLog}
+              bulkRequest={bulk && { id: bulk.id, aspect: bulk.aspect }}
+              onImage={(img) => setRoomImages((m) => ({ ...m, [i]: img }))}
+              onBulkSettled={() => setBulk((b) => b && { ...b, done: b.done + 1 })}
+            />
           ))}
         </div>
       )}
