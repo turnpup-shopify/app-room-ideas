@@ -181,6 +181,55 @@ function styledWith(decorProducts) {
   return parts.length ? `styled with ${parts.join(', and ')}` : '';
 }
 
+// Mirrors scaleNote() in lib/promptBuilder.js
+// Image models ignore bare inches; proportions against the main piece and the human body hold up better
+function parseDims(dimensions) {
+  const s = String(dimensions || '');
+  const n = (axis) => { const m = s.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${axis}\\b`, 'i')); return m ? parseFloat(m[1]) : null; };
+  const w = n('W'), h = n('H');
+  return w || h ? { w, h } : null;
+}
+const SURFACE_FURNITURE = /table|console|desk|dresser|sideboard|buffet|credenza|cabinet|chest|nightstand|bookcase|shel(f|ves)|etagere|bench/i;
+function typeName(p) {
+  const t = (p.productType || 'piece').toLowerCase().replace(/ies$/i, 'y').replace(/(ch|sh|x|ss)es$/i, '$1').replace(/s$/i, '');
+  return GENERIC_TYPES.has(t) && p.title ? p.title : t;
+}
+function heightWord(h) {
+  if (h <= 20) return 'below knee height';
+  if (h <= 26) return 'just above knee height';
+  if (h <= 32) return 'about dining table height';
+  if (h <= 42) return 'about hip height';
+  if (h <= 60) return 'about chest height';
+  return 'taller than a person\'s shoulders';
+}
+function shareWord(r) {
+  if (r <= 0.3) return 'about a quarter of the';
+  if (r <= 0.42) return 'about a third of the';
+  if (r <= 0.68) return 'about half the';
+  if (r <= 0.88) return 'about three quarters of the';
+  if (r <= 1.12) return 'about the same as the';
+  return `about ${(Math.round(r * 2) / 2).toString()} times the`;
+}
+
+/** "Scale, keep these proportions: ..." for the products with dimensions, or '' */
+function scaleNote(products) {
+  const items = products.map((p) => ({ p, d: parseDims(p.dimensions), name: typeName(p) })).filter((x) => x.d?.h);
+  if (items.length < 2) return '';
+  // The biggest featured piece (front area) anchors the comparisons: the sofa, not the floor lamp
+  const area = (x) => (x.d.w || x.d.h) * x.d.h;
+  const anchor = items.filter((x) => !x.p.accessory).sort((a, b) => area(b) - area(a))[0] || items[0];
+  const top = SURFACE_FURNITURE.test(anchor.p.productType || '') && anchor.d.w ? anchor.d.w : null;
+  const parts = [`the ${anchor.name} is ${anchor.d.w && !top ? `${anchor.d.w} in wide and ` : ''}${anchor.d.h} in tall, ${heightWord(anchor.d.h)}${top ? `, with a top ${top} in across` : ''}`];
+  for (const x of items) {
+    if (x === anchor) continue;
+    let rel = '';
+    if (top && x.d.w && x.d.h <= 30) rel = `, ${shareWord(x.d.w / top)} width of the ${anchor.name} top`;
+    else rel = `, ${shareWord(x.d.h / anchor.d.h)} ${anchor.name}'s height`;
+    parts.push(`the ${x.name} is ${x.d.w ? `${x.d.w} in wide and ` : ''}${x.d.h} in tall${rel}`);
+  }
+  return `Scale, keep these proportions exactly: ${parts.join('; ')}`;
+}
+
 const withArticle = (desc) => `${/^[aeiou]/i.test(desc) ? 'an' : 'a'} ${desc}`;
 
 function formatItemList(items) {
@@ -193,9 +242,10 @@ function buildItemList(products, selectedIds) {
   if (selected.length === 0) return '';
   const furniture = selected.filter((p) => !p.accessory).map(describeProduct);
   const decor = selected.filter((p) => p.accessory);
-  if (furniture.length === 0) return formatItemList(decor.map(describeProduct));
-  const list = formatItemList(furniture);
-  return decor.length > 0 ? `${list}, ${styledWith(decor)}` : list;
+  const scale = scaleNote(selected);
+  const list = furniture.length === 0 ? formatItemList(decor.map(describeProduct))
+    : decor.length > 0 ? `${formatItemList(furniture)}, ${styledWith(decor)}` : formatItemList(furniture);
+  return scale ? `${list}. ${scale}` : list;
 }
 
 // ─── Scene shuffling ───────────────────────────────────────────────────────────
