@@ -375,6 +375,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   // Pin review modal: null when closed
   const [pinDraft, setPinDraft] = useState(null); // { imageUrl, title, body, hashtags, altText, link, boardId, library, loading, error }
   const pinDraftStashRef = useRef(null); // last cancelled draft, restored if the same image is reopened
+  const pinCopyPrefetchRef = useRef(null); // { imageUrl, promise } copy drafting since a 2:3 render finished
   const [pinSavingForLater, setPinSavingForLater] = useState(false);
   const [pinSavedForLater, setPinSavedForLater] = useState(false);
 
@@ -629,6 +630,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         setGeneratedImage(url);
         setImageAspect(aspect);
         logRender(url, aspect);
+        if (aspect === '2:3') prefetchPinCopy(url);
         onImage?.({ url, aspect, name: roomImageName(room.style, combinationName, aspect) });
         setFbAdCreated(null);
         setPinPosted(null);
@@ -875,6 +877,33 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   }
 
   // Draft the pin copy and open the review modal
+  // Draft pin copy for an image. Claude writes from the image itself, so this can't start before it exists.
+  async function requestPinCopy(imageUrl) {
+    const selectedProducts = activeProducts.filter((p) => selectedIds.has(p.id));
+    const res = await fetch('/api/pinterest/copy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageUrl,
+        style: room.style,
+        roomType: scene?.room_type || combinationName,
+        scene,
+        products: selectedProducts.map((p) => ({ title: p.title, handle: p.handle, productType: p.productType, materials: p.materials, dimensions: p.dimensions })),
+        roomDescription: publishedDescription || undefined,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? 'Could not draft pin copy');
+    return data;
+  }
+
+  // A 2:3 render is a pin: start drafting its copy the moment it lands, so it's ready when Publish is clicked
+  function prefetchPinCopy(imageUrl) {
+    const promise = requestPinCopy(imageUrl);
+    promise.catch((err) => pinLog('error', `Pin copy pre-draft failed: ${err.message}`));
+    pinCopyPrefetchRef.current = { imageUrl, promise };
+  }
+
   async function openPinEditor(imageUrl, { redraft = false } = {}) {
     setPinPostError(null);
     const stash = pinDraftStashRef.current;
@@ -889,21 +918,11 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       products: activeProducts.filter((p) => selectedIds.has(p.id)).map((p) => ({ id: p.id, title: p.title, tag: true })),
     });
     try {
-      const selectedProducts = activeProducts.filter((p) => selectedIds.has(p.id));
-      const res = await fetch('/api/pinterest/copy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageUrl,
-          style: room.style,
-          roomType: scene?.room_type || combinationName,
-          scene,
-          products: selectedProducts.map((p) => ({ title: p.title, handle: p.handle, productType: p.productType, materials: p.materials, dimensions: p.dimensions })),
-          roomDescription: publishedDescription || undefined,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Could not draft pin copy');
+      // Use the draft started when the image finished, unless it's for another image or failed
+      const prefetch = pinCopyPrefetchRef.current;
+      pinCopyPrefetchRef.current = null;
+      let data = !redraft && prefetch?.imageUrl === imageUrl ? await prefetch.promise.catch(() => null) : null;
+      if (!data) data = await requestPinCopy(imageUrl);
       pinLog('info', `Drafted pin copy: "${data.title}"`, data);
       setPinDraft((d) => d && ({
         ...d,
@@ -2638,6 +2657,72 @@ function TagPicker({ label, options, value, onChange }) {
 
 // ─── Scene coverage (☰ → Scene Coverage) ──────────────────────────────────────
 
+// One untagged scene: pick product styles (suggestions preselected) and write them to col K
+function RetagRow({ scene }) {
+  const [picked, setPicked] = useState(() => new Set(scene.suggested));
+  const [status, setStatus] = useState(null); // 'saving' | 'saved' | { error }
+  const toggle = (style) => setPicked((set) => {
+    const next = new Set(set);
+    next.has(style) ? next.delete(style) : next.add(style);
+    return next;
+  });
+
+  async function save() {
+    setStatus('saving');
+    try {
+      const styleTags = [...picked].reduce((list, style) => addTag(list, style), scene.styles);
+      const res = await fetch('/api/sync-scene', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rowIndex: scene.row, scene: { style_tags: styleTags } }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Sync failed');
+      setStatus('saved');
+    } catch (err) {
+      setStatus({ error: err.message });
+    }
+  }
+
+  return (
+    <div className="py-3">
+      <div className="flex items-start gap-3">
+        <div className="flex-1 min-w-0">
+          <p className="text-sm text-stone-800 truncate">{scene.name}</p>
+          <p className="text-[11px] text-stone-500 truncate">{scene.roomType} · tagged {scene.styles || 'nothing'}</p>
+          {scene.fills.length > 0 && (
+            <p className="text-[11px] text-violet-700 mt-0.5">Suggested tags fill {scene.fills.length} gap{scene.fills.length === 1 ? '' : 's'}: {scene.fills.join(', ')}</p>
+          )}
+        </div>
+        <button
+          onClick={save}
+          disabled={picked.size === 0 || status === 'saving' || status === 'saved'}
+          className={`shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg transition-colors ${
+            status === 'saved' ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-40'
+          }`}
+        >
+          {status === 'saved' ? 'Saved' : status === 'saving' ? 'Saving…' : 'Add tags'}
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1">
+        {STYLE_NAMES.map((style) => (
+          <button
+            key={style}
+            onClick={() => toggle(style)}
+            disabled={status === 'saved'}
+            className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${
+              picked.has(style) ? 'bg-violet-600 border-violet-600 text-white' : 'border-stone-200 text-stone-500 hover:border-stone-400'
+            }`}
+          >
+            {style}
+          </button>
+        ))}
+      </div>
+      {status?.error && <p className="text-[11px] text-red-600 mt-1">{status.error}</p>}
+    </div>
+  );
+}
+
 function SceneCoverageModal({ state, onClose, onRefresh, onAddScene }) {
   const [tab, setTab] = useState('gaps');
   const { loading, error, data } = state;
@@ -2663,7 +2748,7 @@ function SceneCoverageModal({ state, onClose, onRefresh, onAddScene }) {
             <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            {data && [['gaps', `Gaps to fill (${data.gaps.length})`], ['grid', 'Grid'], ['results', `Scene results (${data.sceneResults.length})`]].map(([key, label]) => (
+            {data && [['gaps', `Gaps to fill (${data.gaps.length})`], ['grid', 'Grid'], ['retag', `Retag scenes (${data.untagged.length})`], ['results', `Scene results (${data.sceneResults.length})`]].map(([key, label]) => (
               <button
                 key={key}
                 onClick={() => setTab(key)}
@@ -2748,9 +2833,22 @@ function SceneCoverageModal({ state, onClose, onRefresh, onAddScene }) {
             </div>
           )}
 
+          {data && tab === 'retag' && (
+            <div>
+              <p className="text-xs text-stone-500 mb-1">These scenes are tagged only with styles no product carries (Moody, Mediterranean, Minimalist…), so a room's style never picks them; they only show up as a last resort. Adding the product styles they fit writes to the sheet's styles column (K) and keeps the existing tags. Suggestions are preselected. The published sheet can take a few minutes to catch up.</p>
+              <div className="divide-y divide-stone-100">
+                {data.untagged.length === 0 && <p className="text-sm text-stone-400 italic py-2">Every scene has at least one product style.</p>}
+                {data.untagged.map((scene) => <RetagRow key={scene.row} scene={scene} />)}
+              </div>
+            </div>
+          )}
+
           {data && tab === 'results' && (
             <div>
-              <p className="text-xs text-stone-500 mb-3">Keep and reject ratings from the cards (publishing counts as keep). Scenes with more keeps get picked more often, ones with more rejects less often.</p>
+              <p className="text-xs text-stone-500 mb-3">
+                Keep and reject ratings from the cards (publishing counts as keep). Pinned renders with the most saves and clicks count as up to 2 extra keeps. Scenes with more keeps get picked more often, ones with more rejects less often.
+                {data.pinRefresh?.pinned > 0 && ` Pinterest: ${data.pinRefresh.pinned} pinned render${data.pinRefresh.pinned === 1 ? '' : 's'}, ${data.pinRefresh.refreshed} updated just now${data.pinRefresh.skipped ? ` (${data.pinRefresh.skipped})` : ''}.`}
+              </p>
               {data.sceneResults.length === 0 && <p className="text-sm text-stone-400 italic">No rated renders yet. Use 👍 Keep and 👎 Reject on card images.</p>}
               <div className="divide-y divide-stone-100">
                 {data.sceneResults.map((r) => (
@@ -2759,6 +2857,9 @@ function SceneCoverageModal({ state, onClose, onRefresh, onAddScene }) {
                       <p className="text-sm text-stone-800 truncate">{r.name || `Row ${r.row}`}</p>
                       <p className="text-[11px] text-stone-500 truncate">{r.roomType} · {r.styles}</p>
                     </div>
+                    {r.pins > 0 && (
+                      <span className="text-xs text-rose-700 tabular-nums" title={`${r.pins} pin${r.pins === 1 ? '' : 's'}`}>{r.saves} saves · {r.clicks} clicks</span>
+                    )}
                     <span className="text-xs text-emerald-700 tabular-nums">👍 {r.keep}</span>
                     <span className="text-xs text-red-600 tabular-nums">👎 {r.reject}</span>
                   </div>
