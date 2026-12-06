@@ -646,6 +646,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       };
       if (targetRoomType) body.roomType = targetRoomType;
       body.promptOverrides = { lighting: generatedWith.lighting, camera: generatedWith.camera, mode: generatedWith.mode };
+      if (generatedWith.looseStyle) body.looseStyle = true;
       const activeHandles = featuredProductHandles.filter(h => h.trim());
       if (activeHandles.length > 0) body.featuredProductHandles = activeHandles;
       const res = await fetch('/api/rooms/reshuffle', {
@@ -1846,6 +1847,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
                     <p className="text-xs font-medium text-stone-700 truncate">{product.title}</p>
                     <p className="text-[10px] text-stone-400 truncate">
                       {product.accessory && <span className="text-amber-700">Accessory · </span>}
+                      {product.offStyle && <span className="text-sky-700" title="Not tagged with this room's style">{product.designStyles?.length ? product.designStyles.join('/') : 'Untagged'} · </span>}
                       {product.productType}
                       {product.materials ? ` · ${product.materials}` : ''}
                     </p>
@@ -4306,6 +4308,7 @@ export default function Page() {
     camera: '',
     count: '',
     productCount: 3,
+    looseStyle: '', // '1' = slots can use other styles' products (see buildRooms)
     featuredProducts: [null, null, null],
   });
 
@@ -4637,11 +4640,11 @@ export default function Page() {
   }
 
   function clearFilters() {
-    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, featuredProducts: [null, null, null] });
+    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, looseStyle: '', featuredProducts: [null, null, null] });
   }
 
   const hasActiveFilters =
-    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.featuredProducts.some(p => p)) ||
+    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.looseStyle || filters.featuredProducts.some(p => p)) ||
     filters.productCount !== 3;
 
   async function loadSuggestions(refresh = false) {
@@ -4733,7 +4736,7 @@ export default function Page() {
     const nonEmptyHandles = source.featuredProducts.filter(p => p).map(p => p.handle);
     if (nonEmptyHandles.length > 0) activeFilters.featuredProducts = nonEmptyHandles;
     if (mode !== 'standard') activeFilters.mode = mode;
-    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode });
+    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle });
 
     try {
       const res = await fetch('/api/rooms', {
@@ -5586,6 +5589,19 @@ export default function Page() {
               ))}
             </div>
           </div>
+
+          <label
+            className="flex items-center gap-1.5 ml-2 pl-3 border-l border-stone-200 text-xs text-stone-600 cursor-pointer whitespace-nowrap"
+            title="Products can come from other design styles: they fill slots the style has nothing for, and follow the in-style options on each product's arrows"
+          >
+            <input
+              type="checkbox"
+              checked={!!filters.looseStyle}
+              onChange={(e) => setFilter('looseStyle', e.target.checked ? '1' : '')}
+              className="rounded border-stone-300"
+            />
+            Any style products
+          </label>
 
           {hasActiveFilters && (
             <button

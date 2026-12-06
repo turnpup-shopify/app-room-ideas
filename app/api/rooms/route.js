@@ -57,6 +57,7 @@ export async function POST(request) {
       // Accessories send fewer reference photos so the furniture keeps most of the 14 slots
       images: p.images.slice(0, p.accessory ? Math.min(2, maxImages) : maxImages),
       ...(p.accessory && { accessory: true }),
+      ...(p.offStyle && { offStyle: true, designStyles: p.designStyles }),
     });
 
     const accessoriesList = config.accessories || [];

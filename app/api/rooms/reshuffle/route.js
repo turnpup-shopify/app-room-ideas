@@ -15,7 +15,7 @@ import { buildPrompt } from '../../../../lib/promptBuilder.js';
  */
 export async function POST(request) {
   try {
-    const { style, productCount = 3, roomType, featuredProductHandles, promptOverrides = {} } = await request.json();
+    const { style, productCount = 3, roomType, featuredProductHandles, promptOverrides = {}, looseStyle } = await request.json();
 
     if (!style) {
       return NextResponse.json({ error: 'style is required' }, { status: 400 });
@@ -30,6 +30,7 @@ export async function POST(request) {
       productCount: String(productCount),
     };
     if (roomType) filters.roomType = roomType;
+    if (looseStyle) filters.looseStyle = '1';
 
     // Resolve featured product handles if provided
     if (featuredProductHandles?.length > 0) {
@@ -68,6 +69,7 @@ export async function POST(request) {
       // Accessories send fewer reference photos so the furniture keeps most of the 14 slots
       images: p.images.slice(0, p.accessory ? Math.min(2, maxImages) : maxImages),
       ...(p.accessory && { accessory: true }),
+      ...(p.offStyle && { offStyle: true, designStyles: p.designStyles }),
     });
 
     // roomType here is a combination name, so let buildPrompt derive the scene's room type from the combination
