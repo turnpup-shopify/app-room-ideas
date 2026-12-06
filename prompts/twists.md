@@ -10,7 +10,7 @@ Rules for good lines: tasteful, photographable, believable in a real home; never
 never on or covering a featured product, no people, no readable text or logos.
 
 ## Architecture
-- A deep arched niche is set into the main wall, lime-washed inside, holding one sculptural branch in a clay vessel.
+- A deep arched niche is set into the main wall, plastered inside in exactly the same color and finish as the wall around it, holding one sculptural branch in a clay vessel.
 - One wall is curved plaster that bends softly up into the ceiling with no hard corner.
 - A tall steel-framed interior glass wall looks through to the next room, slightly out of focus.
 - The ceiling is painted a deep, saturated color that contrasts with pale walls.
