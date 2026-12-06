@@ -93,7 +93,7 @@ function assemblePromptFromScene(scene, itemList) {
       'If it needs a surface, use the architecture, the floor, or a piece clearly different from every featured product; never a second copy of a featured product.'
     );
   }
-  parts.push(`Featured products: a ${itemList}.`);
+  parts.push(`Featured products: ${withArticle(itemList)}.`);
   parts.push(PRODUCT_FIDELITY_INSTRUCTION);
   parts.push(PRODUCT_STAGING_INSTRUCTION);
   if (/\bmirror/i.test(itemList))  parts.push(MIRROR_REALISM_INSTRUCTION);
@@ -134,6 +134,27 @@ function describeProduct(product) {
   return desc;
 }
 
+// Mirrors styledWith() in lib/promptBuilder.js
+// Decor taller than this stands on the floor (a floor vase, a faux tree); anything smaller is tabletop
+// decor, which reads as a pet bowl or a mistake when it's set on the floor
+const FLOOR_DECOR_IN = 30;
+function decorHeight(product) {
+  const heights = [...String(product.dimensions || '').matchAll(/(\d+(?:\.\d+)?)\s*H\b/gi)].map((m) => parseFloat(m[1]));
+  return heights.length ? Math.max(...heights) : 0;
+}
+
+/** Accessory products as decor: small pieces on a surface near the furniture, tall ones on the floor. */
+function styledWith(decorProducts) {
+  const table = decorProducts.filter((p) => decorHeight(p) <= FLOOR_DECOR_IN).map(describeProduct);
+  const floor = decorProducts.filter((p) => decorHeight(p) > FLOOR_DECOR_IN).map(describeProduct);
+  const parts = [];
+  if (table.length) parts.push(`${table.map(withArticle).join(' and ')} as tabletop decor on a side table, console, shelf, or bench near them (never on the floor or on a seat; add a simple low surface if the scene has none)`);
+  if (floor.length) parts.push(`${floor.map(withArticle).join(' and ')} standing on the floor beside them`);
+  return parts.length ? `styled with ${parts.join(', and ')}` : '';
+}
+
+const withArticle = (desc) => `${/^[aeiou]/i.test(desc) ? 'an' : 'a'} ${desc}`;
+
 function formatItemList(items) {
   if (items.length <= 2) return items.join(' and ');
   return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
@@ -143,12 +164,10 @@ function buildItemList(products, selectedIds) {
   const selected = products.filter((p) => selectedIds.has(p.id));
   if (selected.length === 0) return '';
   const furniture = selected.filter((p) => !p.accessory).map(describeProduct);
-  const decor = selected.filter((p) => p.accessory).map(describeProduct);
-  if (furniture.length === 0) return formatItemList(decor);
+  const decor = selected.filter((p) => p.accessory);
+  if (furniture.length === 0) return formatItemList(decor.map(describeProduct));
   const list = formatItemList(furniture);
-  return decor.length > 0
-    ? `${list}, styled with a ${decor.join(' and a ')} as decor on the tables, consoles, shelves, and floor around them, never on a seat`
-    : list;
+  return decor.length > 0 ? `${list}, ${styledWith(decor)}` : list;
 }
 
 // ─── Scene shuffling ───────────────────────────────────────────────────────────
