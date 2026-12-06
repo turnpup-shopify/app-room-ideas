@@ -6,7 +6,7 @@ import { logRender, rateRender } from '../../../lib/renderLog.js';
  * POST /api/renders
  * { action: 'log', imageUrl, aspect, style, combinationName, roomType, sceneRow, shot, accessories, products }
  *   → { id }   Logs a new render and its recipe.
- * { action: 'rate', id, rating: 'keep' | 'reject' | null }
+ * { action: 'rate', id, rating: 'keep' | 'reject' | null, reason? }
  *   → { ok }   Rates a logged render.
  */
 export async function POST(request) {
@@ -15,7 +15,7 @@ export async function POST(request) {
 
     if (body.action === 'rate') {
       if (!body.id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
-      const ok = rateRender(body.id, body.rating);
+      const ok = rateRender(body.id, body.rating, body.reason);
       return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: 'Unknown render' }, { status: 404 });
     }
 

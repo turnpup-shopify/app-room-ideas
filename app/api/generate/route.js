@@ -1,3 +1,4 @@
+import { applyImageRules } from '../../../lib/imageRules.js';
 import { NextResponse } from 'next/server';
 import { execFile } from 'child_process';
 import { mkdir, writeFile, rm } from 'fs/promises';
@@ -45,7 +46,9 @@ export async function POST(request) {
   await acquireSlot();
 
   try {
-    const { prompt, products, aspectRatio: requestedAspectRatio } = await request.json();
+    const { prompt: cardPrompt, products, aspectRatio: requestedAspectRatio } = await request.json();
+    // Standing rules learned from rejected renders (prompts/image-rules.md), added here so every card gets the latest
+    const { prompt, count: ruleCount } = applyImageRules(cardPrompt);
     const aspectRatio = requestedAspectRatio ?? config.higgsfield?.aspectRatio ?? '1:1';
 
     if (!prompt || !Array.isArray(products)) {
@@ -85,7 +88,7 @@ export async function POST(request) {
       }
     }
 
-    console.log(`[generate] ${aspectRatio}${prompt.includes('TEXT OVERLAY') ? ', text overlay' : ''}${prompt.includes('FINAL FRAMING') ? ', single-product framing' : ''}`);
+    console.log(`[generate] ${aspectRatio}${prompt.includes('TEXT OVERLAY') ? ', text overlay' : ''}${prompt.includes('FINAL FRAMING') ? ', single-product framing' : ''}${ruleCount ? `, ${ruleCount} image rule${ruleCount === 1 ? '' : 's'}` : ''}`);
 
     // Build CLI arguments
     const args = ['generate', 'create', model, '--prompt', prompt];

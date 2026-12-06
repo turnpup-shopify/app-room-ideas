@@ -126,7 +126,7 @@ function buildItemList(products, selectedIds) {
   if (furniture.length === 0) return formatItemList(decor);
   const list = formatItemList(furniture);
   return decor.length > 0
-    ? `${list}, styled with a ${decor.join(' and a ')} as decor placed naturally on and around them`
+    ? `${list}, styled with a ${decor.join(' and a ')} as decor on the tables, consoles, shelves, and floor around them, never on a seat`
     : list;
 }
 
@@ -210,6 +210,18 @@ const SHOT_PACK = [
     label: 'Detail',
     camera: 'close styled detail shot, 50 to 85mm lens, tight on the main featured piece and the decor on and around it, shallow depth of field with the room softly blurred behind, materials and edges crisp',
   },
+];
+
+// Quick reasons on the card's reject panel; they go to the render log and to the rule proposal
+const REJECT_REASONS = [
+  'Decor on a seat',
+  'Product changed from its photos',
+  'Warped or duplicated objects',
+  'Objects floating or clipping',
+  'Wrong scale',
+  'Text or logos in the image',
+  'Doesn’t look like the style',
+  'Lighting or color off',
 ];
 
 function withCamera(prompt, camera) {
@@ -352,6 +364,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   // Render log entry for the current image and its keep/reject rating
   const [renderId, setRenderId] = useState(null);
   const [rating, setRating] = useState(null);
+  // Reject panel: { reasons: Set, note, proposing, proposal: { rule, when, duplicateOf, note }, saving, saved, error }
+  const [rejectPanel, setRejectPanel] = useState(null);
   const [overlayText, setOverlayText] = useState('');
   const [overlayDrafting, setOverlayDrafting] = useState(false);
   // Add a square image to one product's gallery: { [productId]: { adding, adminUrl, error } }
@@ -630,6 +644,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         setGeneratedImage(url);
         setImageAspect(aspect);
         logRender(url, aspect);
+        setRejectPanel(null);
         if (aspect === '2:3') prefetchPinCopy(url);
         onImage?.({ url, aspect, name: roomImageName(room.style, combinationName, aspect) });
         setFbAdCreated(null);
@@ -670,17 +685,61 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   }
 
   // keep/reject; clicking the active rating clears it. Publishing counts as keep unless rejected.
-  async function rateImage(next) {
+  async function rateImage(next, reason) {
     if (!renderId) return;
     setRating(next);
+    if (next !== 'reject') setRejectPanel(null);
     try {
       await fetch('/api/renders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'rate', id: renderId, rating: next }),
+        body: JSON.stringify({ action: 'rate', id: renderId, rating: next, reason }),
       });
     } catch (err) {
       console.warn('Rating failed:', err.message);
+    }
+  }
+
+  // Reject with reasons, then have Claude turn them into a standing rule for prompts/image-rules.md
+  async function submitReject(suggestRule) {
+    const panel = rejectPanel;
+    const reason = [...panel.reasons, panel.note.trim()].filter(Boolean).join('; ');
+    rateImage('reject', reason || undefined);
+    if (!suggestRule) { setRejectPanel(null); return; }
+    setRejectPanel((p) => ({ ...p, proposing: true, error: null }));
+    try {
+      const res = await fetch('/api/image-rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'propose', reasons: [...panel.reasons], note: panel.note, imageUrl: generatedImage, prompt }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Could not draft a rule');
+      setRejectPanel((p) => p && ({ ...p, proposing: false, proposal: { ...data, when: data.when.join(', ') } }));
+    } catch (err) {
+      setRejectPanel((p) => p && ({ ...p, proposing: false, error: err.message }));
+    }
+  }
+
+  async function saveRule() {
+    const { proposal } = rejectPanel;
+    setRejectPanel((p) => ({ ...p, saving: true, error: null }));
+    try {
+      const res = await fetch('/api/image-rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add',
+          text: proposal.rule,
+          when: proposal.when.split(',').map((w) => w.trim()).filter(Boolean),
+          replace: proposal.duplicateOf || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Could not save the rule');
+      setRejectPanel((p) => ({ ...p, saving: false, saved: true }));
+    } catch (err) {
+      setRejectPanel((p) => ({ ...p, saving: false, error: err.message }));
     }
   }
 
@@ -1101,7 +1160,11 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
               {[['keep', 'Keep', 'bg-green-600'], ['reject', 'Reject', 'bg-red-600']].map(([value, label, active]) => (
                 <button
                   key={value}
-                  onClick={() => rateImage(rating === value ? null : value)}
+                  onClick={() => (rating === value
+                    ? rateImage(null)
+                    : value === 'reject'
+                      ? setRejectPanel({ reasons: new Set(), note: '' })
+                      : rateImage(value))}
                   title={value === 'keep' ? 'Good render: its scene and accessories come up more often' : 'Bad render: its scene and accessories come up less often'}
                   className={`text-xs font-medium px-2.5 py-1 rounded-full shadow transition-colors ${
                     rating === value ? `${active} text-white` : 'bg-white/85 text-stone-700 hover:bg-white'
@@ -1121,6 +1184,108 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
           </button>
+        </div>
+      )}
+
+      {/* Reject: what went wrong, and optionally a standing rule so it doesn't happen again */}
+      {rejectPanel && generatedImage && (
+        <div className="mx-5 mt-4 p-3 rounded-xl border border-red-200 bg-red-50/60 flex flex-col gap-2">
+          {!rejectPanel.proposal && !rejectPanel.saved && (
+            <>
+              <p className="text-xs font-medium text-stone-700">What’s wrong with this image?</p>
+              <div className="flex flex-wrap gap-1">
+                {REJECT_REASONS.map((r) => (
+                  <button
+                    key={r}
+                    onClick={() => setRejectPanel((p) => {
+                      const reasons = new Set(p.reasons);
+                      reasons.has(r) ? reasons.delete(r) : reasons.add(r);
+                      return { ...p, reasons };
+                    })}
+                    className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${
+                      rejectPanel.reasons.has(r) ? 'bg-red-600 border-red-600 text-white' : 'bg-white border-stone-200 text-stone-600 hover:border-stone-400'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                value={rejectPanel.note}
+                onChange={(e) => setRejectPanel((p) => ({ ...p, note: e.target.value }))}
+                placeholder="Details (e.g. a vase is sitting on the chair seat)"
+                rows={2}
+                className="text-xs text-stone-800 border border-stone-200 rounded-md px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-red-300"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={() => submitReject(true)}
+                  disabled={rejectPanel.proposing || (rejectPanel.reasons.size === 0 && !rejectPanel.note.trim())}
+                  title="Claude looks at the image and your reasons and drafts a rule for every future prompt. You review it before it's saved."
+                  className="flex-1 text-xs font-medium py-1.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-40"
+                >
+                  {rejectPanel.proposing ? 'Drafting a rule…' : 'Reject and suggest a rule'}
+                </button>
+                <button
+                  onClick={() => submitReject(false)}
+                  disabled={rejectPanel.proposing}
+                  className="text-xs font-medium px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-stone-600 hover:bg-stone-50"
+                >
+                  Just reject
+                </button>
+                <button
+                  onClick={() => setRejectPanel(null)}
+                  disabled={rejectPanel.proposing}
+                  className="text-xs text-stone-400 hover:text-stone-600 px-1"
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          )}
+          {rejectPanel.proposal && !rejectPanel.saved && (
+            <>
+              <p className="text-xs font-medium text-stone-700">Proposed rule for every future image prompt</p>
+              {rejectPanel.proposal.note && <p className="text-[11px] text-stone-500">{rejectPanel.proposal.note}</p>}
+              {rejectPanel.proposal.duplicateOf && (
+                <p className="text-[11px] text-amber-700">Replaces an existing rule: “{rejectPanel.proposal.duplicateOf}”</p>
+              )}
+              <textarea
+                value={rejectPanel.proposal.rule}
+                onChange={(e) => setRejectPanel((p) => ({ ...p, proposal: { ...p.proposal, rule: e.target.value } }))}
+                rows={3}
+                className="text-xs text-stone-800 border border-stone-200 rounded-md px-2 py-1.5 bg-white focus:outline-none focus:ring-1 focus:ring-violet-300"
+              />
+              <label className="text-[11px] text-stone-500">
+                Only when the prompt mentions (blank = always):
+                <input
+                  value={rejectPanel.proposal.when}
+                  onChange={(e) => setRejectPanel((p) => ({ ...p, proposal: { ...p.proposal, when: e.target.value } }))}
+                  placeholder="chair, bench"
+                  className="mt-0.5 w-full text-xs text-stone-800 border border-stone-200 rounded-md px-2 py-1 bg-white focus:outline-none focus:ring-1 focus:ring-violet-300"
+                />
+              </label>
+              <div className="flex gap-2">
+                <button
+                  onClick={saveRule}
+                  disabled={rejectPanel.saving || !rejectPanel.proposal.rule.trim()}
+                  className="flex-1 text-xs font-medium py-1.5 rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-40"
+                >
+                  {rejectPanel.saving ? 'Saving…' : 'Save rule'}
+                </button>
+                <button onClick={() => setRejectPanel(null)} className="text-xs font-medium px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-stone-600 hover:bg-stone-50">
+                  Skip
+                </button>
+              </div>
+            </>
+          )}
+          {rejectPanel.saved && (
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-emerald-800">Rule saved. Every new image gets it, including on cards already open. Create a new image to retry this one.</p>
+              <button onClick={() => setRejectPanel(null)} className="text-xs text-stone-400 hover:text-stone-600">✕</button>
+            </div>
+          )}
+          {rejectPanel.error && <p className="text-[11px] text-red-600">{rejectPanel.error}</p>}
         </div>
       )}
 
@@ -2655,6 +2820,101 @@ function TagPicker({ label, options, value, onChange }) {
   );
 }
 
+// ─── Image rules (☰ → Image Rules) ────────────────────────────────────────────
+
+function ImageRulesModal({ onClose }) {
+  const [rules, setRules] = useState(null);
+  const [error, setError] = useState(null);
+  const [draft, setDraft] = useState({ text: '', when: '' });
+
+  async function call(body) {
+    setError(null);
+    try {
+      const res = body
+        ? await fetch('/api/image-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        : await fetch('/api/image-rules');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Request failed');
+      setRules(data.rules);
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
+    }
+  }
+
+  useEffect(() => { call(); }, []);
+
+  async function add() {
+    const ok = await call({ action: 'add', text: draft.text, when: draft.when.split(',').map((w) => w.trim()).filter(Boolean) });
+    if (ok) setDraft({ text: '', when: '' });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+        <div className="px-5 pt-5 pb-3 border-b border-stone-100 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-stone-900">Image Rules</h2>
+            <p className="text-xs text-stone-500 mt-0.5">Standing instructions added to every image prompt at render time, mostly learned from rejected images. A rule with trigger words only applies when the prompt mentions one of them. Stored in prompts/image-rules.md.</p>
+          </div>
+          <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
+        </div>
+        <div className="overflow-y-auto px-5 py-4 flex-1 flex flex-col gap-4">
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          {!rules && !error && <p className="text-sm text-stone-400">Loading…</p>}
+          {rules && (
+            <div className="divide-y divide-stone-100">
+              {rules.length === 0 && <p className="text-sm text-stone-400 italic">No rules yet. Reject an image and choose “Reject and suggest a rule”.</p>}
+              {rules.map((r) => (
+                <div key={r.text} className="flex items-start gap-3 py-2.5">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-stone-800">{r.text}</p>
+                    <p className="text-[11px] text-stone-400 mt-0.5">{r.when.length ? `When the prompt mentions: ${r.when.join(', ')}` : 'Every prompt'}</p>
+                  </div>
+                  <button
+                    onClick={() => call({ action: 'delete', text: r.text })}
+                    className="shrink-0 text-xs text-stone-400 hover:text-red-600"
+                    title="Delete this rule"
+                  >
+                    Delete
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="border-t border-stone-100 pt-3 flex flex-col gap-2">
+            <p className="text-xs font-medium text-stone-600">Add a rule</p>
+            <textarea
+              value={draft.text}
+              onChange={(e) => setDraft((d) => ({ ...d, text: e.target.value }))}
+              rows={2}
+              placeholder="e.g. Mirrors hang level and centered over the console."
+              className="text-sm text-stone-800 border border-stone-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-violet-300"
+            />
+            <div className="flex gap-2">
+              <input
+                value={draft.when}
+                onChange={(e) => setDraft((d) => ({ ...d, when: e.target.value }))}
+                placeholder="Trigger words, comma separated (blank = always)"
+                className="flex-1 text-sm text-stone-800 border border-stone-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300"
+              />
+              <button
+                onClick={add}
+                disabled={!draft.text.trim()}
+                className="text-sm font-medium px-4 py-1.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-40"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Scene coverage (☰ → Scene Coverage) ──────────────────────────────────────
 
 // One untagged scene: pick product styles (suggestions preselected) and write them to col K
@@ -3530,6 +3790,7 @@ export default function Page() {
   const [addSceneOpen, setAddSceneOpen] = useState(false);
   const [addScenePreset, setAddScenePreset] = useState(null); // { style, roomType } when opened from a coverage gap
   const [coverage, setCoverage] = useState(null); // { open, loading, error, data }
+  const [imageRulesOpen, setImageRulesOpen] = useState(false);
   const [savedPins, setSavedPins] = useState([]);
   const [savedPinDraft, setSavedPinDraft] = useState(null); // draft open in the review modal, has .id
   const [savedPinBusy, setSavedPinBusy] = useState(null); // 'posting' | 'saving' | null
@@ -4234,6 +4495,15 @@ export default function Page() {
                     <span className="text-[10px] text-stone-400">Gaps and results</span>
                   </button>
 
+                  {/* Image rules row */}
+                  <button
+                    onClick={() => { setImageRulesOpen(true); setMenuOpen(false); }}
+                    className="flex items-center justify-between w-full px-4 py-3 hover:bg-stone-50 transition-colors text-left border-t border-stone-100"
+                  >
+                    <span className="text-sm font-medium text-stone-700">Image Rules</span>
+                    <span className="text-[10px] text-stone-400">Learned from rejects</span>
+                  </button>
+
                   {/* Scenes sheet row (published, read-only view of the scene library) */}
                   <a
                     href="https://docs.google.com/spreadsheets/d/e/2PACX-1vTjHCJEc5XQvvRp46F_aDH0trJc1AAYaW1SZsnKcGI7WFcgBVrgMlWfvnj4MsSU-33xjL-VZE7XRmQk/pubhtml"
@@ -4879,6 +5149,8 @@ export default function Page() {
           onClose={() => { setAddSceneOpen(false); setAddScenePreset(null); }}
         />
       )}
+
+      {imageRulesOpen && <ImageRulesModal onClose={() => setImageRulesOpen(false)} />}
 
       {/* Scene coverage grid */}
       {coverage?.open && !addSceneOpen && (
