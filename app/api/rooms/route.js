@@ -60,9 +60,10 @@ export async function POST(request) {
     });
 
     const accessoriesList = config.accessories || [];
+    const twistAvoid = new Set(); // no two rooms in a run get the same signature detail
 
     const result = await Promise.all(rooms.map(async (room) => {
-      const { prompt, scene, itemList } = await buildPrompt(room, filters, accessoriesList);
+      const { prompt, scene, itemList } = await buildPrompt(room, filters, accessoriesList, twistAvoid);
       return {
         style: room.style,
         combinationName: room.combinationName,

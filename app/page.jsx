@@ -79,6 +79,12 @@ function assemblePromptFromScene(scene, itemList) {
       `where the scene description points to a different style, adapt it to ${scene.design_style} while keeping the room type and layout.`
     );
   }
+  if (scene.twist) {
+    parts.push(
+      `Signature detail: ${String(scene.twist).trim().replace(/\.?$/, '.')} ` +
+      'This is the one unexpected element that makes the room memorable: make it clearly visible, but secondary to the featured products, never on a seat, and never on, covering, or restyling a featured product.'
+    );
+  }
   parts.push(`Featured products: a ${itemList}.`);
   parts.push(PRODUCT_FIDELITY_INSTRUCTION);
   if (/\bmirror/i.test(itemList))  parts.push(MIRROR_REALISM_INSTRUCTION);
@@ -222,6 +228,7 @@ const REJECT_REASONS = [
   'Text or logos in the image',
   'Doesn’t look like the style',
   'Lighting or color off',
+  'Signature detail doesn’t work',
 ];
 
 // Automatic render check (/api/renders/check): redo a render once when it fails. Remembered per browser.
@@ -375,6 +382,9 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   const [check, setCheck] = useState(null);
   const [autoRedo, setAutoRedo] = useState(true);
   const checkSeqRef = useRef(0);
+  // Signature detail: was the current one written by ✨ Invent (kept renders add it to the library)
+  const [twistInvented, setTwistInvented] = useState(false);
+  const [twistBusy, setTwistBusy] = useState(null); // 'pick' | 'invent' while a request runs
   useEffect(() => { setAutoRedo(autoRedoSetting()); }, []);
   const [overlayText, setOverlayText] = useState('');
   const [overlayDrafting, setOverlayDrafting] = useState(false);
@@ -529,7 +539,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       setSelectedIds(newSelected);
 
       // New combination → new scene that fits it; keep the accessories picked on this card
-      const nextScene = data.scene ? { ...data.scene, accessories: scene?.accessories ?? data.scene.accessories } : scene;
+      const nextScene = data.scene ? { ...data.scene, accessories: scene?.accessories ?? data.scene.accessories, twist: scene?.twist ?? data.scene.twist } : scene;
       if (data.scene) setScene(nextScene);
       const newItemList = buildItemList(data.products, newSelected);
       if (newItemList) applyPrompt(nextScene ? assemblePromptFromScene(nextScene, newItemList) : data.prompt);
@@ -720,6 +730,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           sceneRow: scene?.rowIndex,
           shot: room.shot,
           accessories: scene?.accessories,
+          twist: scene?.twist || null,
+          twistInvented: !!scene?.twist && twistInvented,
           products: activeProducts.filter((p) => selectedIds.has(p.id)),
         }),
       });
@@ -800,6 +812,35 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     if (issues.some((i) => i.type === 'defect' && /warp|duplicat|melt/i.test(i.detail))) reasons.add('Warped or duplicated objects');
     if (issues.some((i) => i.type === 'defect' && /float|clip/i.test(i.detail))) reasons.add('Objects floating or clipping');
     return { reasons, note: issues.map((i) => i.detail).join(' ') };
+  }
+
+  // Another signature detail from the library, or a new one from Claude
+  async function changeTwist(action) {
+    setTwistBusy(action);
+    try {
+      const res = await fetch('/api/twists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          style: room.style,
+          current: scene?.twist,
+          roomType: scene?.room_type || combinationName,
+          roomDetails: scene?.room_details,
+          products: activeProducts.filter((p) => selectedIds.has(p.id)).map((p) => ({ title: p.title })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Could not get a signature detail');
+      if (data.text) {
+        updateSceneField('twist', data.text);
+        setTwistInvented(action === 'invent');
+      }
+    } catch (err) {
+      console.warn('Signature detail failed:', err.message);
+    } finally {
+      setTwistBusy(null);
+    }
   }
 
   function keepOnPublish() {
@@ -1854,6 +1895,49 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
                   onChange={(e) => updateSceneField('accessories', e.target.value)}
                   rows={2}
                   placeholder="e.g. A white Porsche GT3 is visible through the windows. Assouline travel books sit on the coffee table."
+                  className="w-full text-xs text-stone-700 bg-stone-50 border border-stone-200 rounded-lg p-2 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300 font-mono leading-relaxed"
+                />
+              </div>
+
+              {/* Signature detail: the one unexpected element (prompts/twists.md) */}
+              <div>
+                <div className="flex items-center gap-1.5 mb-1">
+                  <label className="text-xs font-medium text-stone-400">Signature detail</label>
+                  <button
+                    type="button"
+                    onClick={() => changeTwist('pick')}
+                    disabled={!!twistBusy}
+                    title="Another one from the library (prompts/twists.md)"
+                    className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 hover:bg-stone-200 hover:text-stone-700 disabled:opacity-50 transition-colors"
+                  >
+                    {twistBusy === 'pick' ? '…' : '🎲 Shuffle'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeTwist('invent')}
+                    disabled={!!twistBusy}
+                    title="Claude writes a new one for this room. If you keep the image, it joins the library."
+                    className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-50 text-violet-600 hover:bg-violet-100 disabled:opacity-50 transition-colors"
+                  >
+                    {twistBusy === 'invent' ? 'Inventing…' : '✨ Invent'}
+                  </button>
+                  {scene.twist && (
+                    <button
+                      type="button"
+                      onClick={() => { updateSceneField('twist', ''); setTwistInvented(false); }}
+                      title="No signature detail on this card"
+                      className="text-[10px] text-stone-400 hover:text-stone-600 px-1"
+                    >
+                      ✕
+                    </button>
+                  )}
+                  {twistInvented && scene.twist && <span className="text-[10px] text-violet-500">invented</span>}
+                </div>
+                <textarea
+                  value={scene.twist || ''}
+                  onChange={(e) => updateSceneField('twist', e.target.value)}
+                  rows={2}
+                  placeholder="The one unexpected thing, e.g. A cat sleeps curled in a patch of sunlight on the rug."
                   className="w-full text-xs text-stone-700 bg-stone-50 border border-stone-200 rounded-lg p-2 resize-none focus:outline-none focus:ring-1 focus:ring-stone-300 font-mono leading-relaxed"
                 />
               </div>

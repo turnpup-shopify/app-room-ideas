@@ -89,7 +89,7 @@ export async function POST(request) {
     room_type:  'rooms',
     style_tags: 'styles',
   };
-  const SKIP_KEYS = new Set(['accessories', 'design_style', 'adapted_style']); // not on the scenes sheet
+  const SKIP_KEYS = new Set(['accessories', 'twist', 'design_style', 'adapted_style']); // not on the scenes sheet
 
   const mapped = {};
   for (const [key, value] of Object.entries(scene)) {

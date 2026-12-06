@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getConfig } from '../../../lib/config.js';
-import { logRender, rateRender, setRenderCheck } from '../../../lib/renderLog.js';
+import { logRender, rateRender, setRenderCheck, renders } from '../../../lib/renderLog.js';
+import { addTwist } from '../../../lib/twists.js';
 
 /**
  * POST /api/renders
- * { action: 'log', imageUrl, aspect, style, combinationName, roomType, sceneRow, shot, accessories, products }
+ * { action: 'log', imageUrl, aspect, style, combinationName, roomType, sceneRow, shot, accessories, twist, twistInvented, products }
  *   → { id }   Logs a new render and its recipe.
  * { action: 'rate', id, rating: 'keep' | 'reject' | null, reason? }
  *   → { ok }   Rates a logged render.
@@ -18,6 +19,11 @@ export async function POST(request) {
     if (body.action === 'rate') {
       if (!body.id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
       const ok = rateRender(body.id, body.rating, body.reason);
+      // A kept render with a Claude-invented signature detail adds that detail to prompts/twists.md
+      const entry = ok && body.rating === 'keep' && renders().find((r) => r.id === body.id);
+      if (entry?.twistInvented && entry.twist && addTwist(entry.twist, entry.style ? [entry.style] : [])) {
+        console.log(`[/api/renders] Added kept signature detail to the library: ${entry.twist}`);
+      }
       return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: 'Unknown render' }, { status: 404 });
     }
 
@@ -41,6 +47,8 @@ export async function POST(request) {
         sceneRow: Number.isInteger(body.sceneRow) ? body.sceneRow : null,
         shot: body.shot || null,
         filler,
+        twist: body.twist || null,
+        twistInvented: !!body.twistInvented,
         products: (body.products || []).map((p) => ({ handle: p.handle, accessory: !!p.accessory })),
       });
       return NextResponse.json({ id });
