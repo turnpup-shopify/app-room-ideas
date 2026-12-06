@@ -47,7 +47,7 @@ never on or covering a featured product, no people, no readable text or logos.
 - An oversized branch of flowering quince arcs from a floor vessel across the corner.
 - A vintage record player sits on a low shelf with an album sleeve propped against it, artwork facing the wall.
 - An antique globe on a wooden stand stands near the window.
-- A chess game sits mid-match on a side table, a few pieces already captured.
+- A chess game sits mid-match on a stack of oversized art books on the floor, a few pieces already captured.
 - A weathered wooden surfboard leans in the corner. (styles: Coastal, Organic Modern)
 - A stack of oversized art books on the floor serves as a side surface, a single pear balanced on top.
 - A large bleached driftwood sculpture sits on a low surface. (styles: Coastal, Organic Modern, Contemporary)

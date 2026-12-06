@@ -82,7 +82,8 @@ function assemblePromptFromScene(scene, itemList) {
   if (scene.twist) {
     parts.push(
       `Signature detail: ${String(scene.twist).trim().replace(/\.?$/, '.')} ` +
-      'This is the one unexpected element that makes the room memorable: make it clearly visible, but secondary to the featured products, never on a seat, and never on, covering, or restyling a featured product.'
+      'This is the one unexpected element that makes the room memorable: make it clearly visible, but secondary to the featured products, never on a seat, and never on, covering, or restyling a featured product. ' +
+      'If it needs a surface, use the architecture, the floor, or a piece clearly different from every featured product; never a second copy of a featured product.'
     );
   }
   parts.push(`Featured products: a ${itemList}.`);
