@@ -108,6 +108,36 @@ function assemblePromptFromScene(scene, itemList) {
   return parts.join('\n\n');
 }
 
+// Mirrors visibleMaterial / productColor in lib/promptBuilder.js.
+// Seating is described by its upholstery, not its frame ("birch accent chair" was blue velvet)
+const SEATING_TYPE = /chair|sofa|bench|ottoman|stool|settee|loveseat|sectional|headboard|\bbed|chaise|pouf/i;
+const UPHOLSTERY = ['faux leather', 'faux shearling', 'faux sheepskin', 'leather', 'velvet', 'boucle', 'bouclé', 'shearling', 'sherpa', 'sheepskin', 'chenille', 'linen', 'tweed', 'corduroy', 'rattan', 'cane', 'wicker'];
+const COLORS = ['off-white', 'ivory', 'white', 'cream', 'beige', 'black', 'charcoal', 'gray', 'grey', 'navy', 'blue', 'sage', 'olive', 'emerald', 'green', 'teal', 'blush', 'pink', 'rust', 'terracotta', 'red', 'orange', 'mustard', 'yellow', 'cognac', 'camel', 'taupe', 'tan', 'brown'];
+const MATERIAL_STOPWORDS = new Set(['the', 'a', 'an', 'and', 'with', 'of', 'is', 'made', 'seat', 'frame', 'base', 'top', 'solid', 'finish', 'upholstered', 'upholstery', 'fabric']);
+const MATERIAL_MODIFIERS = new Set(['faux', 'reclaimed', 'brushed', 'polished', 'antique', 'aged', 'hammered', 'distressed', 'natural', 'light', 'dark', 'hand-forged', 'cast']);
+const hasWord = (text, word) => new RegExp(`(^|[^a-z])${word}([^a-z]|$)`, 'i').test(text);
+
+function visibleMaterial(product, singular) {
+  const title = product.title || '';
+  const material = (product.materials || '').toLowerCase();
+  if (SEATING_TYPE.test(product.productType || '')) {
+    const found = UPHOLSTERY.find((u) => hasWord(title, u)) || UPHOLSTERY.find((u) => hasWord(material, u));
+    if (found) return found.replace('bouclé', 'boucle');
+    if (/upholster|polyester|fabric|cotton/i.test(`${title} ${material}`)) return 'upholstered';
+  }
+  // Lead material word; a modifier alone says nothing ("faux shagreen", "reclaimed elm", "brushed brass"),
+  // and skip one the type already has ("faux plant")
+  const words = material.split(/[\s,/&().]+/).filter((w) => /^[a-z-]+$/.test(w) && !MATERIAL_STOPWORDS.has(w));
+  const lead = MATERIAL_MODIFIERS.has(words[0]) && words[1] ? `${words[0]} ${words[1]}` : words[0] || '';
+  return lead && !singular.includes(lead) ? lead : '';
+}
+
+/** First color named in the title (then materials), unless the material already says it. */
+function productColor(product, lead) {
+  const color = COLORS.find((c) => hasWord(product.title || '', c)) || COLORS.find((c) => hasWord(product.materials || '', c));
+  return color && !(lead || '').includes(color) ? color : '';
+}
+
 // ─── Client-side product description helpers ──────────────────────────────────
 // Mirrors GENERIC_TYPES in lib/promptBuilder.js
 // Product types too broad to tell the image model what the object is
@@ -120,12 +150,10 @@ function describeProduct(product) {
     .replace(/ies$/i, 'y')
     .replace(/(ch|sh|x|ss)es$/i, '$1')
     .replace(/s$/i, '');
-  const material = product.materials?.toLowerCase();
-  // Lead material word; "faux" alone says nothing ("faux shagreen"), and skip one the type already has ("faux plant")
-    const words = material ? material.split(/[\s,/&]+/).filter(Boolean) : [];
-    let lead = words[0] === 'faux' && words[1] ? `faux ${words[1]}` : words[0];
-    if (lead && singular.includes(lead)) lead = '';
-    let desc = lead ? `${lead} ${singular}` : singular;
+  // What you see first: upholstery for seating (the frame wood is hidden), else the lead material word
+  const lead = visibleMaterial(product, singular);
+  const color = productColor(product, lead);
+  let desc = [color, lead, singular].filter(Boolean).join(' ');
   // Catch-all types say nothing about the object ("table accessory" was a wall clock): add the title
   if (GENERIC_TYPES.has(singular) && product.title) desc += ` called ${product.title}`;
   if (product.dimensions) {
