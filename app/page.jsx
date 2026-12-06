@@ -384,7 +384,9 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   const checkSeqRef = useRef(0);
   // Signature detail: was the current one written by ✨ Invent (kept renders add it to the library)
   const [twistInvented, setTwistInvented] = useState(false);
-  const [twistBusy, setTwistBusy] = useState(null); // 'pick' | 'invent' while a request runs
+  const [twistBusy, setTwistBusy] = useState(null); // 'pick' | 'invent' | 'save' while a request runs
+  const [twistCategory, setTwistCategory] = useState(null); // category Claude gave an invented detail
+  const [twistSaved, setTwistSaved] = useState(null); // { text, added } after Save to library
   useEffect(() => { setAutoRedo(autoRedoSetting()); }, []);
   const [overlayText, setOverlayText] = useState('');
   const [overlayDrafting, setOverlayDrafting] = useState(false);
@@ -835,9 +837,31 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       if (data.text) {
         updateSceneField('twist', data.text);
         setTwistInvented(action === 'invent');
+        setTwistCategory(data.category || null);
       }
     } catch (err) {
       console.warn('Signature detail failed:', err.message);
+    } finally {
+      setTwistBusy(null);
+    }
+  }
+
+  // Save the card's signature detail (typed or invented) to prompts/twists.md, scoped to this style
+  async function saveTwist() {
+    const text = scene?.twist?.trim();
+    if (!text) return;
+    setTwistBusy('save');
+    try {
+      const res = await fetch('/api/twists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'add', text, category: (twistInvented && twistCategory) || undefined, styles: [room.style] }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Save failed');
+      setTwistSaved({ text: scene.twist, added: data.added });
+    } catch (err) {
+      console.warn('Save signature detail failed:', err.message);
     } finally {
       setTwistBusy(null);
     }
@@ -1932,6 +1956,21 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
                     </button>
                   )}
                   {twistInvented && scene.twist && <span className="text-[10px] text-violet-500">invented</span>}
+                  {scene.twist?.trim() && (
+                    twistSaved?.text === scene.twist
+                      ? <span className="ml-auto text-[10px] text-emerald-600">{twistSaved.added ? '✓ Saved to library' : 'Already in library'}</span>
+                      : (
+                        <button
+                          type="button"
+                          onClick={saveTwist}
+                          disabled={!!twistBusy}
+                          title={`Add this line to prompts/twists.md for ${room.style} rooms`}
+                          className="ml-auto text-[10px] font-medium px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 hover:bg-stone-200 hover:text-stone-700 disabled:opacity-50 transition-colors"
+                        >
+                          {twistBusy === 'save' ? 'Saving…' : 'Save to library'}
+                        </button>
+                      )
+                  )}
                 </div>
                 <textarea
                   value={scene.twist || ''}
@@ -3107,6 +3146,207 @@ function ImageRulesModal({ onClose }) {
   );
 }
 
+// ─── Signature details (☰ → Signature Details) ───────────────────────────────
+
+function TwistsModal({ onClose }) {
+  const [lib, setLib] = useState(null); // { twists, categories, styles }
+  const [error, setError] = useState(null);
+  const [draft, setDraft] = useState({ text: '', category: 'Unexpected object', styles: new Set() });
+  const [photo, setPhoto] = useState(null); // { dataUrl, base64 }
+  const [reading, setReading] = useState(false);
+  const [candidates, setCandidates] = useState(null); // [{ text, category, styles: Set, added }]
+
+  async function call(body) {
+    setError(null);
+    try {
+      const res = body
+        ? await fetch('/api/twists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        : await fetch('/api/twists');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Request failed');
+      if (data.twists) setLib((l) => ({ ...l, ...data }));
+      return data;
+    } catch (err) {
+      setError(err.message);
+      return null;
+    }
+  }
+
+  useEffect(() => { call(); }, []);
+
+  async function add(entry) {
+    return call({ action: 'add', text: entry.text, category: entry.category, styles: [...entry.styles] });
+  }
+
+  function pickPhoto(file) {
+    if (!file?.type?.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const dataUrl = await resizeImageDataUrl(e.target.result);
+      if (!dataUrl) { setError(`This browser can't read ${file.name}. Save it as a JPEG or PNG and try again.`); return; }
+      setPhoto({ dataUrl, base64: dataUrl.split(',')[1] });
+      setCandidates(null);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function readPhoto() {
+    setReading(true);
+    const data = await call({ action: 'fromPhoto', imageBase64: photo.base64, mediaType: 'image/jpeg' });
+    if (data) setCandidates(data.candidates.map((c) => ({ ...c, styles: new Set(c.styles) })));
+    setReading(false);
+  }
+
+  const toggleIn = (set, v) => { const next = new Set(set); next.has(v) ? next.delete(v) : next.add(v); return next; };
+  const StyleChips = ({ selected, onToggle }) => (
+    <div className="flex flex-wrap gap-1">
+      {(lib?.styles || []).map((st) => (
+        <button
+          key={st}
+          onClick={() => onToggle(st)}
+          className={`text-[10px] px-1.5 py-0.5 rounded-full border ${selected.has(st) ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-stone-200 text-stone-500 hover:border-stone-400'}`}
+        >
+          {st}
+        </button>
+      ))}
+    </div>
+  );
+  const groups = lib ? [...new Set(lib.twists.map((t) => t.category))] : [];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+        <div className="px-5 pt-5 pb-3 border-b border-stone-100 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-stone-900">Signature Details</h2>
+            <p className="text-xs text-stone-500 mt-0.5">The one unexpected element each new room gets. Lines from kept images come up more often; no style tags means any style. Stored in prompts/twists.md.</p>
+          </div>
+          <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
+        </div>
+        <div className="overflow-y-auto px-5 py-4 flex-1 flex flex-col gap-5">
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          {/* From a photo */}
+          <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3 flex flex-col gap-2">
+            <p className="text-xs font-medium text-stone-700">Add from a photo</p>
+            <p className="text-[11px] text-stone-500">Drop in a room you love. Claude names what makes it memorable and writes it as lines you can add.</p>
+            <div className="flex items-center gap-3">
+              {photo && <img src={photo.dataUrl} alt="" className="w-20 h-20 object-cover rounded-lg border border-stone-200" />}
+              <label className="text-xs font-medium px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-stone-600 hover:bg-stone-50 cursor-pointer">
+                {photo ? 'Change photo' : 'Choose photo'}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => pickPhoto(e.target.files?.[0])} />
+              </label>
+              {photo && (
+                <button
+                  onClick={readPhoto}
+                  disabled={reading}
+                  className="text-xs font-medium px-3 py-1.5 rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50"
+                >
+                  {reading ? 'Reading…' : 'Find signature details'}
+                </button>
+              )}
+            </div>
+            {candidates?.length === 0 && <p className="text-[11px] text-stone-500">Nothing stood out in this photo.</p>}
+            {candidates?.map((c, i) => (
+              <div key={i} className="bg-white rounded-lg border border-stone-200 p-2 flex flex-col gap-1.5">
+                <textarea
+                  value={c.text}
+                  onChange={(e) => setCandidates((cs) => cs.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))}
+                  rows={2}
+                  disabled={c.added}
+                  className="text-xs text-stone-800 border border-stone-200 rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300"
+                />
+                <div className="flex items-center gap-2">
+                  <select
+                    value={c.category}
+                    onChange={(e) => setCandidates((cs) => cs.map((x, j) => (j === i ? { ...x, category: e.target.value } : x)))}
+                    disabled={c.added}
+                    className="text-[11px] border border-stone-200 rounded-md px-1.5 py-0.5"
+                  >
+                    {(lib?.categories || []).map((k) => <option key={k}>{k}</option>)}
+                  </select>
+                  <span className="flex-1" />
+                  {c.added
+                    ? <span className="text-[11px] text-emerald-600">{c.added === 'dup' ? 'Already in library' : '✓ Added'}</span>
+                    : (
+                      <button
+                        onClick={async () => {
+                          const data = await add(c);
+                          if (data) setCandidates((cs) => cs.map((x, j) => (j === i ? { ...x, added: data.added ? 'yes' : 'dup' } : x)));
+                        }}
+                        disabled={!c.text.trim()}
+                        className="text-[11px] font-medium px-2.5 py-1 rounded-md bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-40"
+                      >
+                        Add
+                      </button>
+                    )}
+                </div>
+                {!c.added && <StyleChips selected={c.styles} onToggle={(st) => setCandidates((cs) => cs.map((x, j) => (j === i ? { ...x, styles: toggleIn(x.styles, st) } : x)))} />}
+              </div>
+            ))}
+          </div>
+
+          {/* Add by hand */}
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-medium text-stone-600">Write one</p>
+            <textarea
+              value={draft.text}
+              onChange={(e) => setDraft((d) => ({ ...d, text: e.target.value }))}
+              rows={2}
+              placeholder="e.g. A tall arched mirror leans on the floor against the wall, reflecting the window."
+              className="text-sm text-stone-800 border border-stone-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-violet-300"
+            />
+            <div className="flex items-center gap-2">
+              <select
+                value={draft.category}
+                onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value }))}
+                className="text-sm border border-stone-200 rounded-lg px-2 py-1.5"
+              >
+                {(lib?.categories || []).map((k) => <option key={k}>{k}</option>)}
+              </select>
+              <span className="flex-1" />
+              <button
+                onClick={async () => { const data = await add(draft); if (data) setDraft((d) => ({ ...d, text: '', styles: new Set() })); }}
+                disabled={!draft.text.trim()}
+                className="text-sm font-medium px-4 py-1.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-40"
+              >
+                Add
+              </button>
+            </div>
+            <StyleChips selected={draft.styles} onToggle={(st) => setDraft((d) => ({ ...d, styles: toggleIn(d.styles, st) }))} />
+          </div>
+
+          {/* Library */}
+          {!lib && !error && <p className="text-sm text-stone-400">Loading…</p>}
+          {lib && groups.map((g) => (
+            <div key={g}>
+              <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">{g} <span className="font-normal normal-case text-stone-400">· {lib.twists.filter((t) => t.category === g).length}</span></p>
+              <div className="divide-y divide-stone-100">
+                {lib.twists.filter((t) => t.category === g).map((t) => (
+                  <div key={t.text} className="flex items-start gap-3 py-2">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-stone-800">{t.text}</p>
+                      {t.styles.length > 0 && <p className="text-[11px] text-stone-400 mt-0.5">{t.styles.join(', ')}</p>}
+                    </div>
+                    <button
+                      onClick={() => call({ action: 'delete', text: t.text })}
+                      className="shrink-0 text-xs text-stone-400 hover:text-red-600"
+                      title="Delete this line"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Scene coverage (☰ → Scene Coverage) ──────────────────────────────────────
 
 // One untagged scene: pick product styles (suggestions preselected) and write them to col K
@@ -3983,6 +4223,7 @@ export default function Page() {
   const [addScenePreset, setAddScenePreset] = useState(null); // { style, roomType } when opened from a coverage gap
   const [coverage, setCoverage] = useState(null); // { open, loading, error, data }
   const [imageRulesOpen, setImageRulesOpen] = useState(false);
+  const [twistsOpen, setTwistsOpen] = useState(false);
   const [savedPins, setSavedPins] = useState([]);
   const [savedPinDraft, setSavedPinDraft] = useState(null); // draft open in the review modal, has .id
   const [savedPinBusy, setSavedPinBusy] = useState(null); // 'posting' | 'saving' | null
@@ -4696,6 +4937,15 @@ export default function Page() {
                     <span className="text-[10px] text-stone-400">Learned from rejects</span>
                   </button>
 
+                  {/* Signature details row */}
+                  <button
+                    onClick={() => { setTwistsOpen(true); setMenuOpen(false); }}
+                    className="flex items-center justify-between w-full px-4 py-3 hover:bg-stone-50 transition-colors text-left border-t border-stone-100"
+                  >
+                    <span className="text-sm font-medium text-stone-700">Signature Details</span>
+                    <span className="text-[10px] text-stone-400">The surprise in each room</span>
+                  </button>
+
                   {/* Scenes sheet row (published, read-only view of the scene library) */}
                   <a
                     href="https://docs.google.com/spreadsheets/d/e/2PACX-1vTjHCJEc5XQvvRp46F_aDH0trJc1AAYaW1SZsnKcGI7WFcgBVrgMlWfvnj4MsSU-33xjL-VZE7XRmQk/pubhtml"
@@ -5343,6 +5593,7 @@ export default function Page() {
       )}
 
       {imageRulesOpen && <ImageRulesModal onClose={() => setImageRulesOpen(false)} />}
+      {twistsOpen && <TwistsModal onClose={() => setTwistsOpen(false)} />}
 
       {/* Scene coverage grid */}
       {coverage?.open && !addSceneOpen && (
