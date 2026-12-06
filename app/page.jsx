@@ -52,6 +52,13 @@ const PRODUCT_FIDELITY_INSTRUCTION =
   'a narrow, delicate table must stay narrow and delicate, not become wider, chunkier, or more substantial. ' +
   'Preserve the exact thickness of table tops, the slenderness of legs and bases, and the overall visual weight of each piece.';
 
+// Mirrors PRODUCT_STAGING_INSTRUCTION in lib/promptBuilder.js
+const PRODUCT_STAGING_INSTRUCTION =
+  'Staging: The featured products are the subject of the photo: give the main featured furniture piece the prime spot in the composition, fully visible and well lit. ' +
+  'Featured products replace any furniture of the same kind described in the scene (a featured chair takes the place of the scene\'s chair). ' +
+  'Leave out scene furniture that would compete with them for attention; built-ins and architecture stay, kept simple. ' +
+  'Decor stays sparse: at most two objects on any one surface, with clear space around them.';
+
 // Added whenever a featured product is a mirror: without it the model renders the glass as a
 // window onto the wall behind it, with objects floating inside or straddling the frame.
 const MIRROR_REALISM_INSTRUCTION =
@@ -88,18 +95,23 @@ function assemblePromptFromScene(scene, itemList) {
   }
   parts.push(`Featured products: a ${itemList}.`);
   parts.push(PRODUCT_FIDELITY_INSTRUCTION);
+  parts.push(PRODUCT_STAGING_INSTRUCTION);
   if (/\bmirror/i.test(itemList))  parts.push(MIRROR_REALISM_INSTRUCTION);
   if (scene.materials)                   parts.push(`Materials: ${scene.materials}.`);
   if (scene.lighting)                    parts.push(`Lighting: ${scene.lighting}.`);
   if (scene.camera)                      parts.push(`Camera: ${scene.camera}.`);
   if (scene.color_grade)                 parts.push(`Color grade: ${scene.color_grade}.`);
-  if (scene.hero_object_placement_logic) parts.push(`Placement: ${scene.hero_object_placement_logic}.`);
+  // The sheet's placement note was written for a generic "hero object"; give that spot to the main featured piece, not to decor
+  if (scene.hero_object_placement_logic) parts.push(`Placement (the spot this note gives a hero object goes to the main featured furniture piece, not to decor): ${String(scene.hero_object_placement_logic).trim().replace(/\.+$/, '')}.`);
   if (scene.negative_styling_rules)      parts.push(`Avoid: ${scene.negative_styling_rules}.`);
   if (scene.realism_constraints)         parts.push(`Realism: ${scene.realism_constraints}.`);
   return parts.join('\n\n');
 }
 
 // ─── Client-side product description helpers ──────────────────────────────────
+// Mirrors GENERIC_TYPES in lib/promptBuilder.js
+// Product types too broad to tell the image model what the object is
+const GENERIC_TYPES = new Set(['table accessory', 'home accessory', 'home decor', 'decorative container', 'box', 'decorative accessory']);
 // Mirrors describeProduct / formatItemList in lib/promptBuilder.js.
 // Used to rebuild the item list when the user toggles products on/off.
 function describeProduct(product) {
@@ -114,6 +126,8 @@ function describeProduct(product) {
     let lead = words[0] === 'faux' && words[1] ? `faux ${words[1]}` : words[0];
     if (lead && singular.includes(lead)) lead = '';
     let desc = lead ? `${lead} ${singular}` : singular;
+  // Catch-all types say nothing about the object ("table accessory" was a wall clock): add the title
+  if (GENERIC_TYPES.has(singular) && product.title) desc += ` called ${product.title}`;
   if (product.dimensions) {
     desc += ` (${product.dimensions})`;
   }
