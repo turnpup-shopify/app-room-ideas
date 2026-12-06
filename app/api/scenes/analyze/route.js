@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { LAYOUT_KIND_NAMES } from '../../../../lib/sceneLayout.js';
 
 /**
  * POST /api/scenes/analyze
@@ -24,7 +25,7 @@ Return ONLY a valid JSON object with exactly these keys (no markdown fences, no 
   "camera": "Camera angle, lens feel, and composition style (e.g. 'Eye-level, medium shot, slight three-quarter angle, 50mm lens feel')",
   "color_grade": "Overall color palette and tone description (e.g. 'Warm earthy neutrals, low saturation, muted cognac and ivory palette')",
   "negative_styling_rules": "What is absent or should be avoided in this aesthetic (e.g. 'No clutter, no bright colors, no chrome hardware, no visible technology')",
-  "hero_object_placement_logic": "Where a new hero product object would ideally be placed in this scene and why",
+  "hero_object_placement_logic": "Layout: one line per kind of piece, as 'Kind: where it goes', separated by \\n. Kinds: ${LAYOUT_KIND_NAMES.join(', ')}. Each line (at most 30 words) says where that piece goes using this room's architecture and furniture as landmarks, which way it faces, and which of the photo's furniture it replaces. Place things as people do: chairs beside a table, against a wall, or angled toward other seating, never parked in front of other seating or facing a wall; ottomans and coffee tables in front of the seating. Leave out kinds that wouldn't believably be in this room or shot. Decor always gets a line: the surface small decor sits on (the scene's focal spot), never a seat, bed, or the floor",
   "realism_constraints": "Technical photorealism rendering requirements (e.g. 'Accurate contact shadows, realistic material texture, no cutout edges, no halo effects')",
   "style_tags": "Comma-separated design styles from the allowed list"
 }`;

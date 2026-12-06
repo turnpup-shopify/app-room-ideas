@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { parseHashtags, dedupeHashtags } from '../lib/hashtags.js';
 import { STYLE_NAMES } from '../lib/styleProfiles.js';
+import { layoutParagraph } from '../lib/sceneLayout.js';
 
 // ─── Style badge colors ───────────────────────────────────────────────────────
 const STYLE_COLORS = {
@@ -35,7 +36,7 @@ const SCENE_FIELDS = [
   { key: 'lighting',                    label: 'Lighting',         multiline: false },
   { key: 'camera',                      label: 'Camera',           multiline: false },
   { key: 'color_grade',                 label: 'Color Grade',      multiline: false },
-  { key: 'hero_object_placement_logic', label: 'Placement Logic',  multiline: true  },
+  { key: 'hero_object_placement_logic', label: 'Layout',           multiline: true  },
   { key: 'negative_styling_rules',      label: 'Avoid',            multiline: true  },
   { key: 'realism_constraints',         label: 'Realism',          multiline: true  },
 ];
@@ -102,8 +103,9 @@ function assemblePromptFromScene(scene, itemList) {
   if (scene.lighting)                    parts.push(`Lighting: ${scene.lighting}.`);
   if (scene.camera)                      parts.push(`Camera: ${scene.camera}.`);
   if (scene.color_grade)                 parts.push(`Color grade: ${scene.color_grade}.`);
-  // The sheet's placement note was written for a generic "hero object"; give that spot to the main featured piece, not to decor
-  if (scene.hero_object_placement_logic) parts.push(`Placement (the spot this note gives a hero object goes to the main featured furniture piece, not to decor; a featured seat goes where a person would really put one near that spot, not planted in the middle of it): ${String(scene.hero_object_placement_logic).trim().replace(/\.+$/, '')}.`);
+  // The placement column holds one line per kind of piece (lib/sceneLayout.js); only the featured kinds and decor go in
+  const layout = layoutParagraph(scene.hero_object_placement_logic, itemList);
+  if (layout)                            parts.push(layout);
   if (scene.negative_styling_rules)      parts.push(`Avoid: ${scene.negative_styling_rules}.`);
   if (scene.realism_constraints)         parts.push(`Realism: ${scene.realism_constraints}.`);
   return parts.join('\n\n');
@@ -3130,7 +3132,7 @@ const ADD_SCENE_FIELDS = [
   ['camera', 'Camera', 1],
   ['color_grade', 'Color grade', 1],
   ['negative_styling_rules', 'Avoid', 2],
-  ['hero_object_placement_logic', 'Hero placement', 2],
+  ['hero_object_placement_logic', 'Layout', 6],
   ['realism_constraints', 'Realism', 2],
 ];
 
