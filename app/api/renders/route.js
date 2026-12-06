@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getConfig } from '../../../lib/config.js';
-import { logRender, rateRender } from '../../../lib/renderLog.js';
+import { logRender, rateRender, setRenderCheck } from '../../../lib/renderLog.js';
 
 /**
  * POST /api/renders
@@ -8,6 +8,8 @@ import { logRender, rateRender } from '../../../lib/renderLog.js';
  *   → { id }   Logs a new render and its recipe.
  * { action: 'rate', id, rating: 'keep' | 'reject' | null, reason? }
  *   → { ok }   Rates a logged render.
+ * { action: 'check', id, check: { pass, issues, redone } }
+ *   → { ok }   Stores the automatic check's result on a logged render.
  */
 export async function POST(request) {
   try {
@@ -16,6 +18,12 @@ export async function POST(request) {
     if (body.action === 'rate') {
       if (!body.id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
       const ok = rateRender(body.id, body.rating, body.reason);
+      return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: 'Unknown render' }, { status: 404 });
+    }
+
+    if (body.action === 'check') {
+      if (!body.id || !body.check) return NextResponse.json({ error: 'id and check are required' }, { status: 400 });
+      const ok = setRenderCheck(body.id, body.check);
       return ok ? NextResponse.json({ ok }) : NextResponse.json({ error: 'Unknown render' }, { status: 404 });
     }
 
@@ -38,7 +46,7 @@ export async function POST(request) {
       return NextResponse.json({ id });
     }
 
-    return NextResponse.json({ error: 'action must be log or rate' }, { status: 400 });
+    return NextResponse.json({ error: 'action must be log, rate, or check' }, { status: 400 });
   } catch (err) {
     console.error('[/api/renders]', err);
     return NextResponse.json({ error: err.message }, { status: 500 });

@@ -224,6 +224,11 @@ const REJECT_REASONS = [
   'Lighting or color off',
 ];
 
+// Automatic render check (/api/renders/check): redo a render once when it fails. Remembered per browser.
+function autoRedoSetting() {
+  try { return localStorage.getItem('autoRedoFailedCheck') !== '0'; } catch { return true; }
+}
+
 function withCamera(prompt, camera) {
   return /^Camera: .*$/m.test(prompt)
     ? prompt.replace(/^Camera: .*$/m, `Camera: ${camera}.`)
@@ -366,6 +371,11 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   const [rating, setRating] = useState(null);
   // Reject panel: { reasons: Set, note, proposing, proposal: { rule, when, duplicateOf, note }, saving, saved, error }
   const [rejectPanel, setRejectPanel] = useState(null);
+  // Automatic check of the current image: { checking } | { pass, issues, summary, redone, redoing, open } | { error }
+  const [check, setCheck] = useState(null);
+  const [autoRedo, setAutoRedo] = useState(true);
+  const checkSeqRef = useRef(0);
+  useEffect(() => { setAutoRedo(autoRedoSetting()); }, []);
   const [overlayText, setOverlayText] = useState('');
   const [overlayDrafting, setOverlayDrafting] = useState(false);
   // Add a square image to one product's gallery: { [productId]: { adding, adminUrl, error } }
@@ -582,7 +592,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     );
     cancelRef.current = cancel;
     try {
-      onImage(await promise);
+      onImage(await promise, framedPrompt, selectedProducts);
     } catch (err) {
       if (!err.cancelled) setError(err.message);
     } finally {
@@ -622,7 +632,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     if (on && !overlayText.trim()) draftOverlayHeadline();
   }
 
-  async function generateImage(aspect) {
+  // redo: this render replaces one that failed the automatic check, so it isn't redone again
+  async function generateImage(aspect, { redo = false } = {}) {
     setPinSaved(false);
     setPinError(null);
     setPendingAspect(aspect);
@@ -640,10 +651,11 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       setQueued: setGenQueued,
       setRunning: setGenerating,
       setError: setGenError,
-      onImage: (url) => {
+      onImage: (url, sentPrompt, sentProducts) => {
         setGeneratedImage(url);
         setImageAspect(aspect);
-        logRender(url, aspect);
+        const logged = logRender(url, aspect);
+        checkImage({ url, aspect, sentPrompt, sentProducts, logged, redo });
         setRejectPanel(null);
         if (aspect === '2:3') prefetchPinCopy(url);
         onImage?.({ url, aspect, name: roomImageName(room.style, combinationName, aspect) });
@@ -656,7 +668,41 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     });
   }
 
-  // Log the render and its recipe so keep/reject ratings can weight future scene and filler picks
+  // Claude compares the new render with the product photos and image rules. A major issue
+  // redoes the render once (if Auto-redo is on); the card shows what was found either way.
+  async function checkImage({ url, aspect, sentPrompt, sentProducts, logged, redo }) {
+    const seq = ++checkSeqRef.current;
+    setCheck({ checking: true, redone: redo });
+    let result;
+    try {
+      const res = await fetch('/api/renders/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageUrl: url,
+          prompt: sentPrompt,
+          products: sentProducts.map((p) => ({ title: p.title, productType: p.productType, images: p.images, accessory: !!p.accessory })),
+        }),
+      });
+      result = await res.json();
+      if (!res.ok) throw new Error(result.error ?? 'Check failed');
+    } catch (err) {
+      if (seq === checkSeqRef.current) setCheck({ error: err.message });
+      return;
+    }
+    const willRedo = !result.pass && !redo && autoRedoSetting();
+    logged.then((id) => id && fetch('/api/renders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'check', id, check: { ...result, redone: redo } }),
+    }).catch(() => {}));
+    if (seq !== checkSeqRef.current) return; // a newer image is on the card
+    setCheck({ ...result, redone: redo, redoing: willRedo, open: !result.pass });
+    if (willRedo) generateImage(aspect, { redo: true });
+  }
+
+  // Log the render and its recipe so keep/reject ratings can weight future scene and filler picks.
+  // Resolves to the render id (null if logging failed).
   async function logRender(imageUrl, aspect) {
     setRenderId(null);
     setRating(null);
@@ -679,8 +725,10 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       });
       const data = await res.json();
       if (res.ok) setRenderId(data.id);
+      return res.ok ? data.id : null;
     } catch (err) {
       console.warn('Render log failed:', err.message);
+      return null;
     }
   }
 
@@ -741,6 +789,17 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     } catch (err) {
       setRejectPanel((p) => ({ ...p, saving: false, error: err.message }));
     }
+  }
+
+  // Open the reject panel with what the automatic check found
+  function rejectPrefill() {
+    const issues = check?.issues || [];
+    const reasons = new Set();
+    if (issues.some((i) => i.type === 'product')) reasons.add('Product changed from its photos');
+    if (issues.some((i) => /seat|chair|bench|sofa|stool|ottoman/i.test(i.detail) && i.type === 'rule')) reasons.add('Decor on a seat');
+    if (issues.some((i) => i.type === 'defect' && /warp|duplicat|melt/i.test(i.detail))) reasons.add('Warped or duplicated objects');
+    if (issues.some((i) => i.type === 'defect' && /float|clip/i.test(i.detail))) reasons.add('Objects floating or clipping');
+    return { reasons, note: issues.map((i) => i.detail).join(' ') };
   }
 
   function keepOnPublish() {
@@ -1155,6 +1214,24 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
             {IMAGE_FORMATS.find((f) => f.aspect === imageAspect)?.label ?? 'Image'} · {imageAspect}
             {room.shot ? ` · ${SHOT_PACK.find((x) => x.key === room.shot)?.label} shot` : ''}
           </span>
+          {check && (
+            <button
+              onClick={() => check.issues && setCheck((c) => ({ ...c, open: !c.open }))}
+              title={check.error ? `Check didn't run: ${check.error}` : check.summary || 'Claude is comparing the image with the product photos and image rules'}
+              className={`absolute top-8 left-2 text-xs font-medium px-2 py-0.5 rounded-full shadow ${
+                check.checking ? 'bg-white/85 text-stone-600'
+                  : check.error ? 'bg-white/85 text-stone-400'
+                    : !check.pass ? 'bg-red-600 text-white'
+                      : check.issues.length ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'
+              }`}
+            >
+              {check.checking ? 'Checking…'
+                : check.error ? 'Not checked'
+                  : !check.pass ? `✕ Check failed${check.redoing ? ' · redoing' : ''}`
+                    : check.issues.length ? `⚠ ${check.issues.length} minor` : '✓ Checked'}
+              {check.redone && !check.checking ? ' (2nd try)' : ''}
+            </button>
+          )}
           {renderId && (
             <div className="absolute bottom-2 left-2 flex gap-1.5">
               {[['keep', 'Keep', 'bg-green-600'], ['reject', 'Reject', 'bg-red-600']].map(([value, label, active]) => (
@@ -1163,7 +1240,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
                   onClick={() => (rating === value
                     ? rateImage(null)
                     : value === 'reject'
-                      ? setRejectPanel({ reasons: new Set(), note: '' })
+                      ? setRejectPanel(rejectPrefill())
                       : rateImage(value))}
                   title={value === 'keep' ? 'Good render: its scene and accessories come up more often' : 'Bad render: its scene and accessories come up less often'}
                   className={`text-xs font-medium px-2.5 py-1 rounded-full shadow transition-colors ${
@@ -1184,6 +1261,25 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
             </svg>
           </button>
+        </div>
+      )}
+
+      {/* What the automatic check found */}
+      {check?.open && check.issues?.length > 0 && generatedImage && (
+        <div className={`mx-5 mt-4 p-3 rounded-xl border flex flex-col gap-1 ${check.pass ? 'border-amber-200 bg-amber-50/60' : 'border-red-200 bg-red-50/60'}`}>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-medium text-stone-700">
+              {check.pass ? 'Check passed with small issues' : check.redoing ? 'Check failed, making a new image' : check.redone ? 'Second try also failed the check' : 'Check failed'}
+            </p>
+            <button onClick={() => setCheck((c) => ({ ...c, open: false }))} className="text-xs text-stone-400 hover:text-stone-600">✕</button>
+          </div>
+          <ul className="flex flex-col gap-0.5">
+            {check.issues.map((i, n) => (
+              <li key={n} className="text-[11px] text-stone-600">
+                <span className={i.severity === 'major' ? 'text-red-700 font-medium' : 'text-amber-700'}>{i.severity === 'major' ? 'Major' : 'Minor'} {i.type}:</span> {i.detail}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -1879,7 +1975,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         </button>
         <div className="relative flex-1 flex">
           <button
-            onClick={() => (genQueued ? genCancelRef.current?.() : setAspectMenuOpen((o) => !o))}
+            onClick={() => { if (genQueued) { genCancelRef.current?.(); return; } setAutoRedo(autoRedoSetting()); setAspectMenuOpen((o) => !o); }}
             disabled={generating}
             title={genQueued ? 'Waiting for a free Higgsfield slot. Click to cancel.' : 'Choose a format and create an image'}
             className={`flex-1 text-sm font-medium py-2 rounded-lg flex items-center justify-center gap-1 disabled:opacity-50 disabled:cursor-wait transition-colors ${
@@ -1952,6 +2048,18 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
                       </button>
                     </div>
                   )}
+                </div>
+                <div className="border-t border-stone-100 mt-1.5 pt-2 px-2.5 pb-1">
+                  <label className="flex items-center gap-2 text-sm font-medium text-stone-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoRedo}
+                      onChange={(e) => { setAutoRedo(e.target.checked); try { localStorage.setItem('autoRedoFailedCheck', e.target.checked ? '1' : '0'); } catch {} }}
+                      className="accent-violet-600"
+                    />
+                    Redo if the check fails
+                  </label>
+                  <p className="text-[11px] text-stone-400 mt-0.5">Claude checks each image against the product photos and image rules. A failed image is made again once. Applies to every card.</p>
                 </div>
               </div>
             </>
