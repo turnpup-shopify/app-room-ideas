@@ -29,3 +29,6 @@ vendor-feed/
 
 # Facebook login token (Connect Facebook in the ad modal)
 meta-auth.json
+
+# Render recipes and keep/reject ratings (feeds scene and filler weighting)
+render-log.json

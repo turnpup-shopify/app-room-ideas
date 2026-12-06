@@ -193,6 +193,31 @@ const IMAGE_FORMATS = [
 
 const PIN_TITLE_MAX = 100;
 
+// Shot pack: one room rendered three ways as new cards. Each shot replaces the prompt's Camera line.
+const SHOT_PACK = [
+  {
+    key: 'wide',
+    label: 'Wide',
+    camera: 'wide establishing shot at eye level, about 5 feet high, 24 to 28mm lens, the whole room in frame with the featured products clearly readable in the middle ground, vertical lines kept straight',
+  },
+  {
+    key: 'corner',
+    label: 'Corner',
+    camera: 'three-quarter view from a corner of the room, about 45 degrees to the main wall, 35mm lens at chest height, layered foreground and background, featured products in sharp focus',
+  },
+  {
+    key: 'detail',
+    label: 'Detail',
+    camera: 'close styled detail shot, 50 to 85mm lens, tight on the main featured piece and the decor on and around it, shallow depth of field with the room softly blurred behind, materials and edges crisp',
+  },
+];
+
+function withCamera(prompt, camera) {
+  return /^Camera: .*$/m.test(prompt)
+    ? prompt.replace(/^Camera: .*$/m, `Camera: ${camera}.`)
+    : `${prompt}\n\nCamera: ${camera}.`;
+}
+
 // Appended to the prompt for a Pinterest 2:3 render when exactly one product is featured
 function singleProductPinFraming(productName, isMirror = false) {
   return 'FINAL FRAMING (overrides any earlier camera or room description):\n' +
@@ -278,7 +303,7 @@ function PinterestIcon({ className }) {
 }
 
 // ─── RoomCard ─────────────────────────────────────────────────────────────────
-function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], generatedWith = {}, pinterestConnected = false, pinterestBoard = null, pinterestBoards = [], onPinterestAuthError, onPinSavedForLater, pinLog = () => {}, bulkRequest = null, onImage, onBulkSettled }) {
+function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], generatedWith = {}, pinterestConnected = false, pinterestBoard = null, pinterestBoards = [], onPinterestAuthError, onPinSavedForLater, pinLog = () => {}, bulkRequest = null, onImage, onBulkSettled, onShotPack }) {
   const [prompt, setPrompt] = useState(room.prompt);
   const [autoPrompt, setAutoPrompt] = useState(room.prompt); // last prompt built from scene + products
   const [replacedEdit, setReplacedEdit] = useState(null); // hand-edited prompt a rebuild replaced (for Undo)
@@ -323,6 +348,10 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   const [pendingAspect, setPendingAspect] = useState('2:3');
   const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
   const [overlayOn, setOverlayOn] = useState(false);
+  const [shotPackOn, setShotPackOn] = useState(false);
+  // Render log entry for the current image and its keep/reject rating
+  const [renderId, setRenderId] = useState(null);
+  const [rating, setRating] = useState(null);
   const [overlayText, setOverlayText] = useState('');
   const [overlayDrafting, setOverlayDrafting] = useState(false);
   // Add a square image to one product's gallery: { [productId]: { adding, adminUrl, error } }
@@ -599,6 +628,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       onImage: (url) => {
         setGeneratedImage(url);
         setImageAspect(aspect);
+        logRender(url, aspect);
         onImage?.({ url, aspect, name: roomImageName(room.style, combinationName, aspect) });
         setFbAdCreated(null);
         setPinPosted(null);
@@ -609,9 +639,83 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     });
   }
 
-  // "Create all images" on the page: render this card in the requested format
+  // Log the render and its recipe so keep/reject ratings can weight future scene and filler picks
+  async function logRender(imageUrl, aspect) {
+    setRenderId(null);
+    setRating(null);
+    try {
+      const res = await fetch('/api/renders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'log',
+          imageUrl,
+          aspect,
+          style: room.style,
+          combinationName,
+          roomType: scene?.room_type,
+          sceneRow: scene?.rowIndex,
+          shot: room.shot,
+          accessories: scene?.accessories,
+          products: activeProducts.filter((p) => selectedIds.has(p.id)),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) setRenderId(data.id);
+    } catch (err) {
+      console.warn('Render log failed:', err.message);
+    }
+  }
+
+  // keep/reject; clicking the active rating clears it. Publishing counts as keep unless rejected.
+  async function rateImage(next) {
+    if (!renderId) return;
+    setRating(next);
+    try {
+      await fetch('/api/renders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'rate', id: renderId, rating: next }),
+      });
+    } catch (err) {
+      console.warn('Rating failed:', err.message);
+    }
+  }
+
+  function keepOnPublish() {
+    if (rating === null) rateImage('keep');
+  }
+
+  // Shot pack: hand the page this room as it stands, once per shot, as new cards that render themselves
+  function createShotPack(aspect) {
+    const selected = activeProducts.filter((p) => selectedIds.has(p.id)).map((p) => ({ ...p, alternatives: [] }));
+    const itemList = buildItemList(selected, new Set(selected.map((p) => p.id))) || room.itemList;
+    onShotPack?.(SHOT_PACK.map((shot) => ({
+      ...room,
+      combinationName,
+      products: selected,
+      itemList,
+      scene: scene && { ...scene, camera: shot.camera },
+      prompt: withCamera(prompt, shot.camera),
+      shot: shot.key,
+      autoAspect: aspect,
+    })));
+  }
+
+  // Shot pack cards render as soon as they appear (ref guards React's double effect in dev)
+  const autoStartedRef = useRef(false);
   useEffect(() => {
-    if (!bulkRequest) return;
+    if (!room.autoAspect || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    generateImage(room.autoAspect);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // "Create all images" on the page: render this card in the requested format
+  // A run that started before this card existed (shot pack added mid-run) isn't counting on it
+  const bulkAtMountRef = useRef(bulkRequest?.id);
+  useEffect(() => {
+    if (!bulkRequest || bulkRequest.id === bulkAtMountRef.current) return;
     if (generating || genQueued) { onBulkSettled?.(); return; }
     generateImage(bulkRequest.aspect).finally(() => onBulkSettled?.());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -661,6 +765,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Publish failed');
       setPublished(true);
+      keepOnPublish();
       if (data.handle) setPublishedHandle(data.handle);
       if (data.description) setPublishedDescription(data.description);
       if (data.linkResult?.errors?.length > 0) {
@@ -897,6 +1002,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       }
       pinLog('info', `Pin created: ${data.pinUrl}`, data);
       setPinPosted({ pinUrl: data.pinUrl, tagSummary: pinTagSummary(data.tagging) });
+      keepOnPublish();
       pinDraftStashRef.current = null;
       setPinDraft(null);
     } catch (err) {
@@ -969,7 +1075,24 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           />
           <span className="absolute top-2 left-2 text-xs font-medium bg-violet-600 text-white px-2 py-0.5 rounded-full">
             {IMAGE_FORMATS.find((f) => f.aspect === imageAspect)?.label ?? 'Image'} · {imageAspect}
+            {room.shot ? ` · ${SHOT_PACK.find((x) => x.key === room.shot)?.label} shot` : ''}
           </span>
+          {renderId && (
+            <div className="absolute bottom-2 left-2 flex gap-1.5">
+              {[['keep', 'Keep', 'bg-green-600'], ['reject', 'Reject', 'bg-red-600']].map(([value, label, active]) => (
+                <button
+                  key={value}
+                  onClick={() => rateImage(rating === value ? null : value)}
+                  title={value === 'keep' ? 'Good render: its scene and accessories come up more often' : 'Bad render: its scene and accessories come up less often'}
+                  className={`text-xs font-medium px-2.5 py-1 rounded-full shadow transition-colors ${
+                    rating === value ? `${active} text-white` : 'bg-white/85 text-stone-700 hover:bg-white'
+                  }`}
+                >
+                  {value === 'keep' ? '👍' : '👎'} {label}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             onClick={() => savePin(generatedImage)}
             className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center text-white opacity-0 group-hover:opacity-100 transition-opacity"
@@ -1598,7 +1721,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
                 {IMAGE_FORMATS.map((f) => (
                   <button
                     key={f.aspect}
-                    onClick={() => { setAspectMenuOpen(false); generateImage(f.aspect); }}
+                    onClick={() => { setAspectMenuOpen(false); shotPackOn && onShotPack ? createShotPack(f.aspect) : generateImage(f.aspect); }}
                     className="w-full flex items-center gap-3 px-2.5 py-2 rounded-lg hover:bg-violet-50 text-left transition-colors"
                   >
                     <span className="w-7 h-9 flex items-center justify-center shrink-0">
@@ -1610,6 +1733,15 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
                     </span>
                   </button>
                 ))}
+                {onShotPack && (
+                  <div className="border-t border-stone-100 mt-1.5 pt-2 px-2.5">
+                    <label className="flex items-center gap-2 text-sm font-medium text-stone-800 cursor-pointer">
+                      <input type="checkbox" checked={shotPackOn} onChange={(e) => setShotPackOn(e.target.checked)} className="accent-violet-600" />
+                      Shot pack
+                    </label>
+                    <p className="text-[11px] text-stone-400 mt-0.5">Three new cards from this room: wide, corner, and close detail. This card stays as it is.</p>
+                  </div>
+                )}
                 <div className="border-t border-stone-100 mt-1.5 pt-2 px-2.5 pb-1">
                   <label className="flex items-center gap-2 text-sm font-medium text-stone-800 cursor-pointer">
                     <input type="checkbox" checked={overlayOn} onChange={(e) => toggleOverlay(e.target.checked)} className="accent-violet-600" />
@@ -2504,7 +2636,149 @@ function TagPicker({ label, options, value, onChange }) {
   );
 }
 
-function AddSceneModal({ roomTypes, styles, onClose }) {
+// ─── Scene coverage (☰ → Scene Coverage) ──────────────────────────────────────
+
+function SceneCoverageModal({ state, onClose, onRefresh, onAddScene }) {
+  const [tab, setTab] = useState('gaps');
+  const { loading, error, data } = state;
+  const cellClass = (cell) => {
+    if (!cell?.viable) return cell?.scenes ? 'bg-stone-100 text-stone-500' : 'text-stone-200';
+    if (cell.scenes === 0) return 'bg-red-100 text-red-700 font-semibold';
+    if (cell.scenes === 1) return 'bg-amber-100 text-amber-800';
+    return 'bg-emerald-100 text-emerald-800';
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col">
+        <div className="px-5 pt-5 pb-3 border-b border-stone-100">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-stone-900">Scene Coverage</h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Scene templates per design style and room type{data ? ` (${data.totalScenes} scenes)` : ''}. A gap is a room the catalog can build in that style with fewer than 2 scenes tagged for it. Those rooms borrow another style's layout, so they look alike.
+              </p>
+            </div>
+            <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {data && [['gaps', `Gaps to fill (${data.gaps.length})`], ['grid', 'Grid'], ['results', `Scene results (${data.sceneResults.length})`]].map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setTab(key)}
+                className={`text-xs font-medium px-3 py-1.5 rounded-full transition-colors ${tab === key ? 'bg-stone-900 text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}`}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              onClick={onRefresh}
+              disabled={loading}
+              className="ml-auto text-xs font-medium px-3 py-1.5 rounded-lg bg-stone-100 text-stone-600 hover:bg-stone-200 disabled:opacity-50"
+            >
+              {loading ? 'Loading…' : 'Refresh'}
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-y-auto px-5 py-4 flex-1">
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          {loading && !data && <p className="text-sm text-stone-400">Reading the scene sheet and catalog…</p>}
+
+          {data && tab === 'gaps' && (
+            <div className="divide-y divide-stone-100">
+              {data.gaps.length === 0 && <p className="text-sm text-stone-400 italic">Every buildable style and room type has at least 2 scenes.</p>}
+              {data.gaps.slice(0, 40).map((g) => (
+                <div key={`${g.style}-${g.roomType}`} className="flex items-center gap-3 py-2.5">
+                  <span className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0 ${g.scenes === 0 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>
+                    {g.scenes === 0 ? 'No scenes' : '1 scene'}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-stone-800">{g.style} · {g.roomType}</p>
+                    <p className="text-[11px] text-stone-500 truncate">{g.products} in-stock {g.style} products · builds as {g.viableCombinations.join(', ')}</p>
+                  </div>
+                  <button
+                    onClick={() => onAddScene({ style: g.style, roomType: g.roomType })}
+                    className="shrink-0 text-xs font-medium px-3 py-1.5 rounded-lg bg-violet-600 text-white hover:bg-violet-500"
+                  >
+                    Add scene
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {data && tab === 'grid' && (
+            <div className="overflow-x-auto">
+              <table className="text-[11px] border-collapse">
+                <thead>
+                  <tr>
+                    <th className="sticky left-0 bg-white text-left font-medium text-stone-500 pr-3 pb-2">Style (products)</th>
+                    {data.roomTypes.map((r) => (
+                      <th key={r.roomType} className="font-medium text-stone-500 px-1 pb-2 align-bottom">
+                        <span className="block whitespace-nowrap [writing-mode:vertical-rl] rotate-180 mx-auto">{r.roomType} ({r.scenes})</span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.styles.map((st) => (
+                    <tr key={st.style}>
+                      <td className="sticky left-0 bg-white pr-3 py-0.5 whitespace-nowrap text-stone-700">{st.style} <span className="text-stone-400">({st.products})</span></td>
+                      {data.roomTypes.map((r) => {
+                        const cell = data.cells[st.style]?.[r.roomType];
+                        return (
+                          <td key={r.roomType} className="p-0.5">
+                            <button
+                              onClick={() => cell?.viable && cell.scenes < 2 && onAddScene({ style: st.style, roomType: r.roomType })}
+                              title={`${st.style} · ${r.roomType}: ${cell?.scenes ?? 0} scene${cell?.scenes === 1 ? '' : 's'}${cell?.viable ? '' : ' (catalog can’t build this room in this style)'}`}
+                              className={`w-7 h-6 rounded text-center tabular-nums ${cellClass(cell)}`}
+                            >
+                              {cell?.viable || cell?.scenes ? cell.scenes : '·'}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-[11px] text-stone-400 mt-3">Red: buildable, no scenes. Amber: buildable, 1 scene. Green: 2 or more. Gray: the catalog can’t build that room in that style yet. Click a red or amber cell to add a scene for it.</p>
+            </div>
+          )}
+
+          {data && tab === 'results' && (
+            <div>
+              <p className="text-xs text-stone-500 mb-3">Keep and reject ratings from the cards (publishing counts as keep). Scenes with more keeps get picked more often, ones with more rejects less often.</p>
+              {data.sceneResults.length === 0 && <p className="text-sm text-stone-400 italic">No rated renders yet. Use 👍 Keep and 👎 Reject on card images.</p>}
+              <div className="divide-y divide-stone-100">
+                {data.sceneResults.map((r) => (
+                  <div key={r.row} className="flex items-center gap-3 py-2">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-stone-800 truncate">{r.name || `Row ${r.row}`}</p>
+                      <p className="text-[11px] text-stone-500 truncate">{r.roomType} · {r.styles}</p>
+                    </div>
+                    <span className="text-xs text-emerald-700 tabular-nums">👍 {r.keep}</span>
+                    <span className="text-xs text-red-600 tabular-nums">👎 {r.reject}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Add a tag to a comma list unless it's already there (any case)
+function addTag(list, tag) {
+  const tags = String(list || '').split(',').map((t) => t.trim()).filter(Boolean);
+  return tags.some((t) => t.toLowerCase() === tag.toLowerCase()) ? tags.join(', ') : [tag, ...tags].join(', ');
+}
+
+function AddSceneModal({ roomTypes, styles, preset = null, onClose }) {
   const [image, setImage] = useState(null); // { dataUrl, base64, mediaType, name }
   const [fields, setFields] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -2540,7 +2814,10 @@ function AddSceneModal({ roomTypes, styles, onClose }) {
       });
       const json = await res.json().catch(() => ({ error: res.status === 413 ? 'Image too large, try a smaller photo' : `Server error (${res.status})` }));
       if (!res.ok || json.error) throw new Error(json.error || `Server error (${res.status})`);
-      setFields(json.data);
+      // Opened from a coverage gap: make sure the row is tagged with the gap it fills
+      setFields(preset
+        ? { ...json.data, room_type: addTag(json.data.room_type, preset.roomType), style_tags: addTag(json.data.style_tags, preset.style) }
+        : json.data);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -2579,6 +2856,11 @@ function AddSceneModal({ roomTypes, styles, onClose }) {
           <div>
             <h2 className="text-lg font-semibold text-stone-900">Add Scene</h2>
             <p className="text-xs text-stone-500 mt-0.5">Upload a room photo. Claude fills in the scene columns, you edit them, and the row is added to the scene sheet.</p>
+            {preset && (
+              <p className="text-xs text-violet-700 bg-violet-50 rounded-lg px-2.5 py-1.5 mt-2">
+                Filling the {preset.style} × {preset.roomType} gap. Use a photo of a {preset.style.toLowerCase()} {preset.roomType.toLowerCase()}; the row gets both tags.
+              </p>
+            )}
           </div>
           <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
         </div>
@@ -3089,7 +3371,7 @@ function TagInput({ tags, onChange, placeholder }) {
 export default function Page() {
   const [mode, setMode] = useState('standard'); // 'standard' | 'fantasy' | 'pinterest'
   const [rooms, setRooms] = useState([]);
-  const [roomImages, setRoomImages] = useState({}); // card index → { url, aspect, name } of its latest image
+  const [roomImages, setRoomImages] = useState({}); // card uid → { url, aspect, name } of its latest image
   const [bulk, setBulk] = useState(null); // { id, aspect, total, done } while "Create all images" runs
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
   const [zipping, setZipping] = useState(false);
@@ -3145,6 +3427,8 @@ export default function Page() {
   // Vendor demand dashboard: null = closed, otherwise { open, loading, syncing, error, syncResult, data }
   const [vendorDemand, setVendorDemand] = useState(null);
   const [addSceneOpen, setAddSceneOpen] = useState(false);
+  const [addScenePreset, setAddScenePreset] = useState(null); // { style, roomType } when opened from a coverage gap
+  const [coverage, setCoverage] = useState(null); // { open, loading, error, data }
   const [savedPins, setSavedPins] = useState([]);
   const [savedPinDraft, setSavedPinDraft] = useState(null); // draft open in the review modal, has .id
   const [savedPinBusy, setSavedPinBusy] = useState(null); // 'posting' | 'saving' | null
@@ -3411,7 +3695,7 @@ export default function Page() {
 
   // Zip of just the rendered images (metadata stripped), saved through the browser
   async function downloadAllImages() {
-    const images = Object.keys(roomImages).sort((a, b) => a - b).map((i) => roomImages[i]);
+    const images = rooms.map((r) => roomImages[r.uid]).filter(Boolean);
     if (images.length === 0) return;
     setZipping(true);
     try {
@@ -3452,6 +3736,18 @@ export default function Page() {
       setSuggestions({ loading: false, error: null, data });
     } catch (err) {
       setSuggestions((s) => ({ ...s, loading: false, error: err.message }));
+    }
+  }
+
+  async function loadCoverage() {
+    setCoverage((c) => ({ ...c, open: true, loading: true, error: null }));
+    try {
+      const res = await fetch('/api/scenes/coverage');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Could not load coverage');
+      setCoverage({ open: true, loading: false, error: null, data });
+    } catch (err) {
+      setCoverage((c) => ({ ...c, loading: false, error: err.message }));
     }
   }
 
@@ -3530,7 +3826,8 @@ export default function Page() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Unknown error');
-      setRooms(data);
+      // Stable ids: shot packs insert cards mid-list, and index keys would remount the cards after them
+      setRooms(data.map((r) => ({ ...r, uid: crypto.randomUUID() })));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -3825,6 +4122,15 @@ export default function Page() {
                   >
                     <span className="text-sm font-medium text-stone-700">Add Scene</span>
                     <span className="text-[10px] text-stone-400">From a room photo</span>
+                  </button>
+
+                  {/* Scene coverage row */}
+                  <button
+                    onClick={() => { setMenuOpen(false); coverage?.data ? setCoverage((c) => ({ ...c, open: true })) : loadCoverage(); }}
+                    className="flex items-center justify-between w-full px-4 py-3 hover:bg-stone-50 transition-colors text-left border-t border-stone-100"
+                  >
+                    <span className="text-sm font-medium text-stone-700">Scene Coverage</span>
+                    <span className="text-[10px] text-stone-400">Gaps and results</span>
                   </button>
 
                   {/* Scenes sheet row (published, read-only view of the scene library) */}
@@ -4440,10 +4746,14 @@ export default function Page() {
       {!loading && rooms.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {rooms.map((room, i) => (
-            <RoomCard key={`${room.style}-${i}`} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} generatedWith={generatedWith} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards} onPinSavedForLater={fetchSavedPins} onPinterestAuthError={fetchPinterestStatus} pinLog={pinLog}
+            <RoomCard key={room.uid} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} generatedWith={generatedWith} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards} onPinSavedForLater={fetchSavedPins} onPinterestAuthError={fetchPinterestStatus} pinLog={pinLog}
               bulkRequest={bulk && { id: bulk.id, aspect: bulk.aspect }}
-              onImage={(img) => setRoomImages((m) => ({ ...m, [i]: img }))}
+              onImage={(img) => setRoomImages((m) => ({ ...m, [room.uid]: img }))}
               onBulkSettled={() => setBulk((b) => b && { ...b, done: b.done + 1 })}
+              onShotPack={(shots) => setRooms((list) => {
+                const at = list.findIndex((r) => r.uid === room.uid) + 1;
+                return [...list.slice(0, at), ...shots.map((r) => ({ ...r, uid: crypto.randomUUID() })), ...list.slice(at)];
+              })}
             />
           ))}
         </div>
@@ -4464,7 +4774,18 @@ export default function Page() {
         <AddSceneModal
           roomTypes={roomTypeOptions}
           styles={[...new Map([...styleOptions, ...STYLE_NAMES].map((s) => [s.toLowerCase(), s])).values()].sort()}
-          onClose={() => setAddSceneOpen(false)}
+          preset={addScenePreset}
+          onClose={() => { setAddSceneOpen(false); setAddScenePreset(null); }}
+        />
+      )}
+
+      {/* Scene coverage grid */}
+      {coverage?.open && !addSceneOpen && (
+        <SceneCoverageModal
+          state={coverage}
+          onClose={() => setCoverage((c) => ({ ...c, open: false }))}
+          onRefresh={loadCoverage}
+          onAddScene={(preset) => { setAddScenePreset(preset); setAddSceneOpen(true); }}
         />
       )}
 
