@@ -320,7 +320,7 @@ const IMAGE_FORMATS = [
   { aspect: '1:1', label: 'Square', hint: 'Product gallery, Instagram' },
   { aspect: '2:3', label: 'Pinterest', hint: 'Standard pin' },
   { aspect: '4:5', label: 'Portrait', hint: 'Instagram feed, store' },
-  { aspect: '9:16', label: 'Reel', hint: 'Reels, Stories, TikTok' },
+  { aspect: '9:16', label: 'Story', hint: 'Stories, Reels, TikTok' },
 ];
 
 const PIN_TITLE_MAX = 100;
@@ -523,8 +523,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   const [pinSaved, setPinSaved] = useState(false);
   const [fbAd, setFbAd] = useState(null); // Facebook ad draft while its review modal is open
   const [fbAdCreated, setFbAdCreated] = useState(null); // { adsManagerUrl } once a paused ad exists for this image
-  const [reelDraft, setReelDraft] = useState(null); // Instagram Reel caption draft while its review modal is open
-  const [reelPosted, setReelPosted] = useState(null); // { permalink } once this image is on Instagram
+  const [storyDraft, setStoryDraft] = useState(null); // Instagram Story review modal state while it's open
+  const [storyPosted, setStoryPosted] = useState(null); // { permalink } once this image is on Instagram
   const [pinError, setPinError] = useState(null);
   // Pinterest publish state
   const [pinPosting, setPinPosting] = useState(false);
@@ -801,7 +801,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         if (aspect === '2:3') prefetchPinCopy(url);
         onImage?.({ url, aspect, name: roomImageName(room.style, combinationName, aspect) });
         setFbAdCreated(null);
-        setReelPosted(null);
+        setStoryPosted(null);
         setPinPosted(null);
         setPinSavedForLater(false);
         setPublished(false);
@@ -1168,48 +1168,27 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     }
   }
 
-  // Instagram Reel review: draft a caption with Claude, then the server turns the still into a short video and posts it
-  async function openInstagramReel() {
-    const selectedProducts = activeProducts.filter((p) => selectedIds.has(p.id));
-    const featured = featuredProductHandles.filter((h) => h.trim());
-    const heroHandle = featured.length === 1 && selectedProducts.some((p) => p.handle === featured[0]) ? featured[0] : undefined;
-    setReelDraft({ imageUrl: generatedImage, caption: '', shareToFeed: true, loading: true, error: null, busy: false });
-    try {
-      const res = await fetch('/api/instagram/copy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageUrl: generatedImage,
-          style: room.style,
-          roomType: scene?.room_type || combinationName,
-          heroHandle,
-          products: selectedProducts.map((p) => ({ title: p.title, handle: p.handle, productType: p.productType, materials: p.materials, dimensions: p.dimensions })),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Could not draft a caption');
-      setReelDraft((d) => d && { ...d, caption: data.caption, loading: false });
-    } catch (err) {
-      setReelDraft((d) => d && { ...d, loading: false, error: err.message });
-    }
+  // Instagram Story: the server turns the still into a short video and posts it (Stories have no caption)
+  function openInstagramStory() {
+    setStoryDraft({ imageUrl: generatedImage, error: null, busy: false });
   }
 
-  async function postInstagramReel(draft) {
-    setReelDraft((d) => ({ ...d, busy: true, error: null }));
+  async function postInstagramStory(draft) {
+    setStoryDraft((d) => ({ ...d, busy: true, error: null }));
     try {
       const res = await fetch('/api/instagram/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageUrl: draft.imageUrl, caption: draft.caption, shareToFeed: draft.shareToFeed }),
+        body: JSON.stringify({ imageUrl: draft.imageUrl }),
       });
       const data = await res.json();
-      if (res.status === 409) { setReelPosted({ permalink: data.permalink }); setReelDraft(null); return; }
-      if (!res.ok) throw new Error(data.error ?? 'Posting the Reel failed');
-      setReelPosted(data);
-      setReelDraft(null);
+      if (res.status === 409) { setStoryPosted({ permalink: data.permalink }); setStoryDraft(null); return; }
+      if (!res.ok) throw new Error(data.error ?? 'Posting the Story failed');
+      setStoryPosted(data);
+      setStoryDraft(null);
       keepOnPublish();
     } catch (err) {
-      setReelDraft((d) => d && { ...d, busy: false, error: err.message });
+      setStoryDraft((d) => d && { ...d, busy: false, error: err.message });
     }
   }
 
@@ -2466,23 +2445,23 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
               Create Facebook Ad
             </button>
           ))}
-          {/* Instagram Reel: 9:16 is the Reel size */}
-          {imageAspect === '9:16' && (reelPosted ? (
+          {/* Instagram Story: 9:16 is the Story size */}
+          {imageAspect === '9:16' && (storyPosted ? (
             <a
-              href={reelPosted.permalink || 'https://www.instagram.com/'}
+              href={storyPosted.permalink || 'https://www.instagram.com/'}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full text-center text-sm font-medium py-2 rounded-lg bg-pink-50 text-pink-800 border border-pink-200 hover:bg-pink-100 transition-colors"
             >
-              Posted to Instagram · View Reel
+              Posted to Instagram Story · View
             </a>
           ) : (
             <button
-              onClick={openInstagramReel}
+              onClick={openInstagramStory}
               className="w-full text-sm font-medium py-2 rounded-lg bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] text-white hover:opacity-90 flex items-center justify-center gap-2 transition-opacity"
             >
               <InstagramIcon className="w-4 h-4" />
-              Post Instagram Reel
+              Post Instagram Story
             </button>
           ))}
           {/* Publish to Pinterest */}
@@ -2556,12 +2535,11 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         </div>
       )}
 
-      {reelDraft && (
-        <InstagramReelModal
-          draft={reelDraft}
-          onChange={setReelDraft}
-          onClose={() => !reelDraft.busy && setReelDraft(null)}
-          onPost={postInstagramReel}
+      {storyDraft && (
+        <InstagramStoryModal
+          draft={storyDraft}
+          onClose={() => !storyDraft.busy && setStoryDraft(null)}
+          onPost={postInstagramStory}
         />
       )}
       {/* Pin review modal */}
@@ -2831,11 +2809,8 @@ function InstagramIcon({ className }) {
   );
 }
 
-// Mirrors REEL_CAPTION_MAX in lib/reelCopy.js
-const REEL_CAPTION_MAX = 2200;
-
-/** Review a Reel caption and post the 9:16 image as a Reel (POST /api/instagram/publish). Shares the Facebook login. */
-function InstagramReelModal({ draft, onChange, onClose, onPost }) {
+/** Confirm and post the 9:16 image as an Instagram Story (POST /api/instagram/publish). Shares the Facebook login. */
+function InstagramStoryModal({ draft, onClose, onPost }) {
   const [meta, setMeta] = useState(null); // /api/meta/status?instagram=1 response
 
   const loadStatus = useCallback(() => {
@@ -2864,32 +2839,29 @@ function InstagramReelModal({ draft, onChange, onClose, onPost }) {
   }
 
   const auth = meta?.auth ?? {};
-  const hook = draft.caption.split('\n')[0];
-  const hashtags = (draft.caption.match(/#/g) || []).length;
-  const ready = meta?.instagram && draft.caption.trim() && draft.caption.length <= REEL_CAPTION_MAX && hashtags <= 30;
+  const ready = !!meta?.instagram;
   const inputClass = 'w-full text-sm text-stone-800 border border-stone-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-pink-400';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto flex flex-col sm:flex-row">
-        {/* Reel-style preview */}
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto flex flex-col sm:flex-row">
+        {/* Story-style preview */}
         <div className="sm:w-64 shrink-0 bg-stone-100 p-4">
           <div className="relative rounded-lg overflow-hidden bg-black" style={{ aspectRatio: '9/16' }}>
-            <img src={draft.imageUrl} alt="Reel image" className="w-full h-full object-cover" />
-            <div className="absolute inset-x-0 bottom-0 p-3 bg-gradient-to-t from-black/70 to-transparent text-white text-[11px]">
-              {meta?.instagram?.username && <p className="font-semibold mb-1">{meta.instagram.username}</p>}
-              <p className="line-clamp-2">{hook || <span className="opacity-50">Caption</span>}</p>
-            </div>
+            <img src={draft.imageUrl} alt="Story image" className="w-full h-full object-cover" />
+            {meta?.instagram?.username && (
+              <p className="absolute inset-x-0 top-0 p-3 bg-gradient-to-b from-black/60 to-transparent text-white text-[11px] font-semibold">{meta.instagram.username}</p>
+            )}
           </div>
-          <p className="text-[11px] text-stone-500 mt-2">Posted as an 8 second Reel: the image with a slow push in, no sound.</p>
+          <p className="text-[11px] text-stone-500 mt-2">Posted as an 8 second Story: the image with a slow push in, no sound. It's up for 24 hours.</p>
         </div>
 
         {/* Fields */}
         <div className="flex-1 p-5 space-y-4">
           <h3 className="text-base font-semibold text-stone-800 flex items-center gap-2">
             <InstagramIcon className="w-4 h-4 text-[#E1306C]" />
-            Post Instagram Reel
+            Post Instagram Story
           </h3>
 
           {/* Connection */}
@@ -2928,22 +2900,7 @@ function InstagramReelModal({ draft, onChange, onClose, onPost }) {
             </div>
           )}
           {!meta && <p className="text-xs text-stone-400">Checking the Instagram connection…</p>}
-          {draft.loading && <p className="text-xs text-stone-400">Drafting a caption from the image…</p>}
-
-          <div>
-            <label className="flex justify-between text-xs font-medium text-stone-500 mb-1">
-              Caption
-              <span className={`text-[11px] font-normal ${draft.caption.length > REEL_CAPTION_MAX || hashtags > 30 ? 'text-red-600' : 'text-stone-400'}`}>
-                {hashtags} hashtag{hashtags === 1 ? '' : 's'} · {draft.caption.length}/{REEL_CAPTION_MAX}
-              </span>
-            </label>
-            <textarea value={draft.caption} onChange={(e) => onChange((d) => ({ ...d, caption: e.target.value }))} rows={8} className={inputClass} />
-            <p className="text-[11px] text-stone-400 mt-1">Links in captions aren't clickable on Instagram, so the caption points to the link in bio.</p>
-          </div>
-          <label className="flex items-center gap-2 text-xs text-stone-600">
-            <input type="checkbox" checked={draft.shareToFeed} onChange={(e) => onChange((d) => ({ ...d, shareToFeed: e.target.checked }))} />
-            Also show it in the profile grid
-          </label>
+          <p className="text-xs text-stone-500">Stories have no caption, and Instagram doesn't let apps add link stickers. Add one in the Instagram app after posting if you want a link.</p>
 
           {draft.error && <p className="text-xs text-red-600">{draft.error}</p>}
           {draft.busy && <p className="text-xs text-stone-500">Making the video and posting. Instagram takes up to a minute to process it…</p>}
@@ -2952,10 +2909,10 @@ function InstagramReelModal({ draft, onChange, onClose, onPost }) {
             <button onClick={onClose} disabled={draft.busy} className="text-sm px-4 py-2 rounded-lg text-stone-600 hover:bg-stone-100 disabled:opacity-50">Cancel</button>
             <button
               onClick={() => onPost(draft)}
-              disabled={draft.loading || draft.busy || !ready}
+              disabled={draft.busy || !ready}
               className="text-sm font-medium px-4 py-2 rounded-lg bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
             >
-              {draft.busy ? 'Posting…' : 'Post Reel'}
+              {draft.busy ? 'Posting…' : 'Post Story'}
             </button>
           </div>
         </div>
@@ -5686,7 +5643,7 @@ export default function Page() {
       {mode === 'pinterest' && (
         <div className="mb-6 px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-3 text-sm text-rose-700">
           <PinterestIcon className="w-4 h-4 shrink-0" />
-          <span>Pinterest mode — Shopify publishing is disabled. Create Image lets you pick Pinterest (2:3), Portrait (4:5), or Reel (9:16); pins can be saved locally, saved for later, or posted directly.</span>
+          <span>Pinterest mode — Shopify publishing is disabled. Create Image lets you pick Pinterest (2:3), Portrait (4:5), or Story (9:16); pins can be saved locally, saved for later, or posted directly.</span>
         </div>
       )}
 

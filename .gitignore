@@ -30,7 +30,7 @@ vendor-feed/
 # Facebook login token (Connect Facebook in the ad modal)
 meta-auth.json
 
-# Instagram Reels posted from the app (blocks posting the same render twice)
+# Instagram Stories posted from the app (blocks posting the same render twice)
 instagram-posted.json
 
 # Render recipes and keep/reject ratings (feeds scene and filler weighting)

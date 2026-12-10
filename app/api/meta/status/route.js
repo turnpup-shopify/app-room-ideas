@@ -5,7 +5,7 @@ import { missingConfig, listAdSets, listPages, authInfo, setPage, instagramAccou
  * GET /api/meta/status
  * { configured, missing, auth: { connected, expired, userName, expiresAt, pageId, canLogin, source },
  *   pages: [{ id, name }], adSets: [{ id, name, status, campaign }], instagram: { id, username } | null, error? }
- * ?instagram=1 looks up the Instagram account instead of the ad sets (the Reel modal).
+ * ?instagram=1 looks up the Instagram account instead of the ad sets (the Story modal).
  */
 export async function GET(request) {
   const forInstagram = new URL(request.url).searchParams.has('instagram');
