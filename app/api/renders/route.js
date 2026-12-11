@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getConfig } from '../../../lib/config.js';
 import { logRender, rateRender, setRenderCheck, renders } from '../../../lib/renderLog.js';
 import { addTwist } from '../../../lib/twists.js';
+import { cacheFrame } from '../../../lib/storyFrames.js';
 
 /**
  * POST /api/renders
@@ -51,6 +52,7 @@ export async function POST(request) {
         twistInvented: !!body.twistInvented,
         products: (body.products || []).map((p) => ({ handle: p.handle, accessory: !!p.accessory })),
       });
+      cacheFrame(id, body.aspect); // local copy for stitched Stories
       return NextResponse.json({ id });
     }
 

@@ -2854,7 +2854,7 @@ function InstagramStoryModal({ draft, onClose, onPost }) {
               <p className="absolute inset-x-0 top-0 p-3 bg-gradient-to-b from-black/60 to-transparent text-white text-[11px] font-semibold">{meta.instagram.username}</p>
             )}
           </div>
-          <p className="text-[11px] text-stone-500 mt-2">Posted as an 8 second Story: the image with a slow push in, no sound. It's up for 24 hours.</p>
+          <p className="text-[11px] text-stone-500 mt-2">Posted as an 8 second Story: the image with a slow push in, no sound, and a “Shop this look · link in bio” label in the lower right. It's up for 24 hours.</p>
         </div>
 
         {/* Fields */}
@@ -2900,7 +2900,7 @@ function InstagramStoryModal({ draft, onClose, onPost }) {
             </div>
           )}
           {!meta && <p className="text-xs text-stone-400">Checking the Instagram connection…</p>}
-          <p className="text-xs text-stone-500">Stories have no caption, and Instagram doesn't let apps add link stickers. Add one in the Instagram app after posting if you want a link.</p>
+          <p className="text-xs text-stone-500">Stories have no caption, and Instagram doesn't let apps add link stickers, so the label points people to the link in your bio.</p>
 
           {draft.error && <p className="text-xs text-red-600">{draft.error}</p>}
           {draft.busy && <p className="text-xs text-stone-500">Making the video and posting. Instagram takes up to a minute to process it…</p>}
@@ -3442,6 +3442,203 @@ function ImageRulesModal({ onClose }) {
                 Add
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Story video (☰ → Story Video) ──────────────────────────────────────────
+// Mirrors STORY_MAX_SECONDS and the crossfade length in lib/storyVideo.js
+const STORY_MAX_SECONDS = 60;
+const STORY_FADE = 0.6;
+const storyLength = (count, seconds) => count * seconds - Math.max(0, count - 1) * STORY_FADE;
+
+/** Pick past renders, stitch them into one Story video (POST /api/stories/video), download or post it. */
+function StoryVideoModal({ onClose }) {
+  const [all, setAll] = useState(null); // renders from GET /api/stories/video
+  const [error, setError] = useState(null);
+  const [cropped, setCropped] = useState(true); // also offer 2:3 and 4:5 renders, center-cropped
+  const [keptOnly, setKeptOnly] = useState(false);
+  const [style, setStyle] = useState('');
+  const [seconds, setSeconds] = useState(3);
+  const [picked, setPicked] = useState([]); // render ids, in video order
+  const [video, setVideo] = useState(null); // { id, url, duration }
+  const [making, setMaking] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [posted, setPosted] = useState(null); // { permalink }
+
+  useEffect(() => {
+    fetch('/api/stories/video')
+      .then((r) => r.json())
+      .then((data) => (data.error ? setError(data.error) : setAll(data.renders)))
+      .catch((err) => setError(err.message));
+  }, []);
+
+  const byId = new Map((all ?? []).map((r) => [r.id, r]));
+  const styles = [...new Set((all ?? []).map((r) => r.style).filter(Boolean))].sort();
+  const shown = (all ?? []).filter((r) =>
+    (cropped || r.aspect === '9:16') && (!keptOnly || r.rating === 'keep') && (!style || r.style === style));
+  const maxImages = Math.max(1, Math.floor((STORY_MAX_SECONDS - STORY_FADE) / (seconds - STORY_FADE)));
+  const length = storyLength(picked.length, seconds);
+  const tooLong = picked.length > maxImages;
+
+  // Any change to the picks or timing makes the last video stale
+  const change = (fn) => { fn(); setVideo(null); setPosted(null); setError(null); };
+  const toggle = (id) => change(() => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])));
+  const move = (i, d) => change(() => setPicked((p) => {
+    const next = [...p];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    return next;
+  }));
+
+  async function make() {
+    setMaking(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/stories/video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: picked, seconds }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Making the video failed');
+      setVideo(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setMaking(false);
+    }
+  }
+
+  async function post() {
+    setPosting(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/instagram/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ videoId: video.id }),
+      });
+      const data = await res.json();
+      if (res.status === 409) { setPosted({ permalink: data.permalink }); return; }
+      if (!res.ok) throw new Error(data.error ?? 'Posting the Story failed');
+      setPosted(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPosting(false);
+    }
+  }
+
+  const chip = (on) => `text-xs px-2.5 py-1 rounded-full border transition-colors ${on ? 'bg-stone-900 border-stone-900 text-white' : 'bg-white border-stone-200 text-stone-600 hover:border-stone-400'}`;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-stone-900/50" onClick={() => !making && !posting && onClose()} />
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col">
+        <div className="px-5 pt-5 pb-3 border-b border-stone-100 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-stone-900">Story Video</h2>
+            <p className="text-xs text-stone-500 mt-0.5">Pick past renders in the order you want them. Each gets a slow zoom, they crossfade, and the video carries the “link in bio” label like every Story. Up to {STORY_MAX_SECONDS} seconds.</p>
+          </div>
+          <button onClick={onClose} disabled={making || posting} className="text-stone-400 hover:text-stone-700 disabled:opacity-50" aria-label="Close">✕</button>
+        </div>
+
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+          {/* Picker */}
+          <div className="flex-1 min-w-0 overflow-y-auto px-5 py-4 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button onClick={() => setCropped(false)} className={chip(!cropped)}>9:16 only</button>
+              <button onClick={() => setCropped(true)} className={chip(cropped)}>Also 2:3 and 4:5, cropped</button>
+              <button onClick={() => setKeptOnly((k) => !k)} className={chip(keptOnly)}>👍 Kept only</button>
+              <select value={style} onChange={(e) => setStyle(e.target.value)} className="text-xs text-stone-700 border border-stone-200 rounded-full px-2.5 py-1 bg-white">
+                <option value="">All styles</option>
+                {styles.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+            {!all && !error && <p className="text-sm text-stone-400">Loading renders…</p>}
+            {all && !shown.length && <p className="text-sm text-stone-400">No renders match. Make some 9:16 images, or include the cropped 2:3 and 4:5 ones.</p>}
+            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 gap-2">
+              {shown.map((r) => {
+                const n = picked.indexOf(r.id) + 1;
+                return (
+                  <button
+                    key={r.id}
+                    onClick={() => toggle(r.id)}
+                    className={`relative rounded-lg overflow-hidden bg-stone-100 border-2 text-left ${n ? 'border-pink-500' : 'border-transparent hover:border-stone-300'}`}
+                    style={{ aspectRatio: '9/16' }}
+                    title={[r.style, r.roomType || r.combinationName, r.aspect].filter(Boolean).join(' · ')}
+                  >
+                    <img src={`/api/stories/video?thumb=${r.id}`} alt="" loading="lazy" className="w-full h-full object-cover" />
+                    {n > 0 && <span className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-pink-500 text-white text-xs font-semibold flex items-center justify-center">{n}</span>}
+                    <span className="absolute bottom-0 inset-x-0 px-1.5 py-1 bg-gradient-to-t from-black/70 to-transparent text-[10px] text-white truncate">
+                      {r.rating === 'keep' && '👍 '}{r.checkFailed && '⚠ '}{r.style}{r.aspect !== '9:16' && ` · ${r.aspect}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Order + result */}
+          <div className="md:w-80 shrink-0 border-t md:border-t-0 md:border-l border-stone-100 overflow-y-auto px-5 py-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-stone-500">Seconds per image</label>
+              <select value={seconds} onChange={(e) => change(() => setSeconds(Number(e.target.value)))} className="text-xs border border-stone-200 rounded-lg px-2 py-1 bg-white">
+                {[2, 3, 4, 5].map((s) => <option key={s} value={s}>{s}s</option>)}
+              </select>
+            </div>
+            <p className={`text-xs ${tooLong ? 'text-red-600' : 'text-stone-500'}`}>
+              {picked.length ? `${picked.length} image${picked.length === 1 ? '' : 's'} · ${length.toFixed(1)}s` : 'Click images to add them.'}
+              {tooLong && ` · at ${seconds}s each a Story fits ${maxImages}`}
+            </p>
+            {picked.length > 0 && (
+              <ol className="flex flex-col gap-1.5">
+                {picked.map((id, i) => {
+                  const r = byId.get(id);
+                  return (
+                    <li key={id} className="flex items-center gap-2 text-xs text-stone-700">
+                      <span className="w-4 text-stone-400 text-right">{i + 1}</span>
+                      <img src={`/api/stories/video?thumb=${id}`} alt="" className="w-7 h-12 object-cover rounded" />
+                      <span className="flex-1 min-w-0 truncate">{r ? [r.style, r.roomType || r.combinationName].filter(Boolean).join(' · ') : id}</span>
+                      <button onClick={() => move(i, -1)} disabled={i === 0} className="px-1 text-stone-400 hover:text-stone-800 disabled:opacity-30" aria-label="Earlier">↑</button>
+                      <button onClick={() => move(i, 1)} disabled={i === picked.length - 1} className="px-1 text-stone-400 hover:text-stone-800 disabled:opacity-30" aria-label="Later">↓</button>
+                      <button onClick={() => toggle(id)} className="px-1 text-stone-400 hover:text-red-600" aria-label="Remove">✕</button>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            <button
+              onClick={make}
+              disabled={!picked.length || tooLong || making}
+              className="w-full text-sm font-medium py-2 rounded-lg bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-50 transition-colors"
+            >
+              {making ? 'Making the video…' : video ? 'Make it again' : 'Make video'}
+            </button>
+            {error && <p className="text-xs text-red-600">{error}</p>}
+            {video && (
+              <div className="flex flex-col gap-2">
+                <video src={video.url} controls autoPlay loop muted playsInline className="w-full rounded-lg bg-black" style={{ aspectRatio: '9/16' }} />
+                <a href={`${video.url}&download=1`} className="w-full text-center text-sm font-medium py-2 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-50">Download video</a>
+                {posted ? (
+                  <a href={posted.permalink || 'https://www.instagram.com/'} target="_blank" rel="noopener noreferrer" className="w-full text-center text-sm font-medium py-2 rounded-lg bg-pink-50 text-pink-800 border border-pink-200 hover:bg-pink-100">
+                    Posted to Instagram Story · View
+                  </a>
+                ) : (
+                  <button
+                    onClick={post}
+                    disabled={posting}
+                    className="w-full text-sm font-medium py-2 rounded-lg bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] text-white hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2 transition-opacity"
+                  >
+                    <InstagramIcon className="w-4 h-4" />
+                    {posting ? 'Posting… (up to a minute)' : 'Post Instagram Story'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -4528,6 +4725,7 @@ export default function Page() {
   const [coverage, setCoverage] = useState(null); // { open, loading, error, data }
   const [imageRulesOpen, setImageRulesOpen] = useState(false);
   const [twistsOpen, setTwistsOpen] = useState(false);
+  const [storyVideoOpen, setStoryVideoOpen] = useState(false);
   const [savedPins, setSavedPins] = useState([]);
   const [savedPinDraft, setSavedPinDraft] = useState(null); // draft open in the review modal, has .id
   const [savedPinBusy, setSavedPinBusy] = useState(null); // 'posting' | 'saving' | null
@@ -5241,6 +5439,15 @@ export default function Page() {
                     <span className="text-[10px] text-stone-400">Learned from rejects</span>
                   </button>
 
+                  {/* Story video row */}
+                  <button
+                    onClick={() => { setStoryVideoOpen(true); setMenuOpen(false); }}
+                    className="flex items-center justify-between w-full px-4 py-3 hover:bg-stone-50 transition-colors text-left border-t border-stone-100"
+                  >
+                    <span className="text-sm font-medium text-stone-700">Story Video</span>
+                    <span className="text-[10px] text-stone-400">Stitch past renders</span>
+                  </button>
+
                   {/* Signature details row */}
                   <button
                     onClick={() => { setTwistsOpen(true); setMenuOpen(false); }}
@@ -5911,6 +6118,7 @@ export default function Page() {
 
       {imageRulesOpen && <ImageRulesModal onClose={() => setImageRulesOpen(false)} />}
       {twistsOpen && <TwistsModal onClose={() => setTwistsOpen(false)} />}
+      {storyVideoOpen && <StoryVideoModal onClose={() => setStoryVideoOpen(false)} />}
 
       {/* Scene coverage grid */}
       {coverage?.open && !addSceneOpen && (

@@ -32,6 +32,9 @@ meta-auth.json
 
 # Instagram Stories posted from the app (blocks posting the same render twice)
 instagram-posted.json
+# Local render copies and stitched Story videos
+story-frames/
+story-videos/
 
 # Render recipes and keep/reject ratings (feeds scene and filler weighting)
 render-log.json
