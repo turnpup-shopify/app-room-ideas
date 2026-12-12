@@ -453,7 +453,7 @@ function PinterestIcon({ className }) {
 }
 
 // ─── RoomCard ─────────────────────────────────────────────────────────────────
-function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], generatedWith = {}, pinterestConnected = false, pinterestBoard = null, pinterestBoards = [], onPinterestAuthError, onPinSavedForLater, pinLog = () => {}, bulkRequest = null, onImage, onBulkSettled, onShotPack }) {
+function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], generatedWith = {}, pinterestConnected = false, pinterestBoard = null, pinterestBoards = [], onPinterestBoardsChange, onPinterestAuthError, onPinSavedForLater, pinLog = () => {}, bulkRequest = null, onImage, onBulkSettled, onShotPack }) {
   const [prompt, setPrompt] = useState(room.prompt);
   const [autoPrompt, setAutoPrompt] = useState(room.prompt); // last prompt built from scene + products
   const [replacedEdit, setReplacedEdit] = useState(null); // hand-edited prompt a rebuild replaced (for Undo)
@@ -2556,6 +2556,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           draft={pinDraft}
           onChange={setPinDraft}
           boards={pinterestBoards}
+          onBoardsChange={onPinterestBoardsChange}
           busy={pinPosting ? 'posting' : pinSavingForLater ? 'saving' : null}
           error={pinErrorText(pinPostError)}
           onClose={closePinEditor}
@@ -2921,8 +2922,51 @@ function InstagramStoryModal({ draft, onClose, onPost }) {
   );
 }
 
-function PinReviewModal({ draft, onChange, boards = [], busy, error, onClose, onRedraft, onPost, onSave, saveLabel }) {
+function PinReviewModal({ draft, onChange, boards = [], onBoardsChange, busy, error, onClose, onRedraft, onPost, onSave, saveLabel }) {
   const set = (key) => (e) => onChange((d) => ({ ...d, [key]: e.target.value }));
+  // Reload or add boards without reloading the page (which would lose the cards)
+  const [boardBusy, setBoardBusy] = useState(null); // 'refresh' | 'create'
+  const [boardError, setBoardError] = useState(null);
+  const sameName = (a, b) => a?.trim().toLowerCase() === b?.trim().toLowerCase();
+  const suggestedExists = boards.some((b) => sameName(b.name, draft.suggestedBoard));
+
+  async function refreshBoards() {
+    setBoardBusy('refresh');
+    setBoardError(null);
+    try {
+      const res = await fetch('/api/pinterest/boards');
+      const list = await res.json();
+      if (!res.ok) throw new Error(list.error ?? 'Could not load boards');
+      onBoardsChange(list);
+      // A suggested board made on Pinterest in the meantime gets picked
+      const match = !draft.boardId && list.find((b) => sameName(b.name, draft.suggestedBoard));
+      if (match) onChange((d) => ({ ...d, boardId: match.id }));
+    } catch (err) {
+      setBoardError(err.message);
+    } finally {
+      setBoardBusy(null);
+    }
+  }
+
+  async function createSuggestedBoard() {
+    setBoardBusy('create');
+    setBoardError(null);
+    try {
+      const res = await fetch('/api/pinterest/boards', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: draft.suggestedBoard }),
+      });
+      const board = await res.json();
+      if (!res.ok) throw new Error(board.error ?? 'Could not create the board');
+      onBoardsChange([...boards, board].sort((a, b) => a.name.localeCompare(b.name)));
+      onChange((d) => ({ ...d, boardId: board.id }));
+    } catch (err) {
+      setBoardError(err.message);
+    } finally {
+      setBoardBusy(null);
+    }
+  }
   const description = pinDraftDescription(draft);
   const overLimit = draft.title.length > PIN_TITLE_MAX || description.length > PIN_DESCRIPTION_MAX || draft.altText.length > PIN_ALT_MAX;
   const blocked = draft.loading || !!busy || overLimit;
@@ -3094,7 +3138,14 @@ function PinReviewModal({ draft, onChange, boards = [], busy, error, onClose, on
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-stone-500 mb-1.5">Board</label>
+                <label className="flex items-center justify-between text-xs font-medium text-stone-500 mb-1.5">
+                  Board
+                  {onBoardsChange && (
+                    <button onClick={refreshBoards} disabled={!!boardBusy} className="text-[11px] font-normal text-rose-600 hover:underline disabled:opacity-50">
+                      {boardBusy === 'refresh' ? 'Refreshing…' : '↻ Refresh boards'}
+                    </button>
+                  )}
+                </label>
                 <select
                   value={draft.boardId}
                   onChange={set('boardId')}
@@ -3105,9 +3156,17 @@ function PinReviewModal({ draft, onChange, boards = [], busy, error, onClose, on
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
                 </select>
-                {draft.suggestedBoard && !boards.some((b) => b.name === draft.suggestedBoard) && (
-                  <p className="text-[10px] text-amber-600 mt-1">Suggested board “{draft.suggestedBoard}” isn't on your account yet.</p>
+                {draft.suggestedBoard && !suggestedExists && (
+                  <p className="text-[10px] text-amber-600 mt-1">
+                    Suggested board “{draft.suggestedBoard}” isn't on your account yet.
+                    {onBoardsChange && (
+                      <button onClick={createSuggestedBoard} disabled={!!boardBusy} className="ml-1 font-medium text-rose-600 hover:underline disabled:opacity-50">
+                        {boardBusy === 'create' ? 'Creating…' : 'Create it'}
+                      </button>
+                    )}
+                  </p>
                 )}
+                {boardError && <p className="text-[10px] text-red-600 mt-1">{boardError}</p>}
               </div>
             </div>
           </fieldset>
@@ -5707,22 +5766,20 @@ export default function Page() {
                                 <option key={b.id} value={b.id}>{b.name}</option>
                               ))}
                             </select>
-                            {pinterestBoards.length === 0 && (
-                              <button
-                                onClick={async () => {
-                                  setPinterestLoading(true);
-                                  try {
-                                    const res = await fetch('/api/pinterest/boards');
-                                    if (res.ok) setPinterestBoards(await res.json());
-                                  } catch { /* ignore */ }
-                                  finally { setPinterestLoading(false); }
-                                }}
-                                disabled={pinterestLoading}
-                                className="text-xs text-rose-600 hover:underline mt-1"
-                              >
-                                {pinterestLoading ? 'Loading boards…' : 'Refresh boards'}
-                              </button>
-                            )}
+                            <button
+                              onClick={async () => {
+                                setPinterestLoading(true);
+                                try {
+                                  const res = await fetch('/api/pinterest/boards');
+                                  if (res.ok) setPinterestBoards(await res.json());
+                                } catch { /* ignore */ }
+                                finally { setPinterestLoading(false); }
+                              }}
+                              disabled={pinterestLoading}
+                              className="text-xs text-rose-600 hover:underline mt-1"
+                            >
+                              {pinterestLoading ? 'Loading boards…' : 'Refresh boards'}
+                            </button>
                           </div>
                         </>
                       )}
@@ -6083,7 +6140,8 @@ export default function Page() {
       {!loading && rooms.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {rooms.map((room, i) => (
-            <RoomCard key={room.uid} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} generatedWith={generatedWith} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards} onPinSavedForLater={fetchSavedPins} onPinterestAuthError={fetchPinterestStatus} pinLog={pinLog}
+            <RoomCard key={room.uid} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} generatedWith={generatedWith} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards}
+                onPinterestBoardsChange={setPinterestBoards} onPinSavedForLater={fetchSavedPins} onPinterestAuthError={fetchPinterestStatus} pinLog={pinLog}
               bulkRequest={bulk && { id: bulk.id, aspect: bulk.aspect }}
               onImage={(img) => setRoomImages((m) => ({ ...m, [room.uid]: img }))}
               onBulkSettled={() => setBulk((b) => b && { ...b, done: b.done + 1 })}
@@ -6146,6 +6204,7 @@ export default function Page() {
           draft={savedPinDraft}
           onChange={setSavedPinDraft}
           boards={pinterestBoards}
+          onBoardsChange={setPinterestBoards}
           busy={savedPinBusy}
           error={savedPinError}
           onClose={() => { setSavedPinDraft(null); setSavedPinError(null); }}
