@@ -21,6 +21,7 @@ Every rule carries one tag so nothing gets mistaken for Pinterest policy.
   - "Warm Modern Living Room Vignette | Wood Slat Wall & Accent Chair" (2k impressions, 77 saves)
   - "The Black and Gold Bathroom Mirror Everyone Wants" (2.4k impressions, 66 saves)
   - Save rate on these is roughly 3 to 4 percent if impressions and saves share the same time window. Unverified whether the profile grid shows 30 day or lifetime impressions.
+- [D] Strong pin, Dec 2026: a modern entryway sitting room with navy wainscoting under taupe walls, an espresso bench, a natural wood coffee table, and a sisal rug. The title stacks searchable nouns (room, wainscoting, bench seating, coffee table) and the description is written as steps that name each material and color, with the store last. Exact stats unverified.
 - [D] Losing pattern to date: product name plus random room. Example "Bronze Counter Stool for Transitional Bathrooms." 2 to 6 impressions, 0 saves.
 
 ## 2. Pinterest rules
@@ -59,7 +60,7 @@ Every rule carries one tag so nothing gets mistaken for Pinterest policy.
 
 ## 4. Title formula
 
-[M] Three patterns, all built from what has already worked on this account.
+[M] Four patterns, all built from what has already worked on this account.
 
 Pattern A (room idea). [style] [room] idea with [hero piece]
 - Warm modern living room idea with wood slat wall and boucle chair
@@ -73,18 +74,29 @@ Pattern C (styling how to). How to style [surface or room] with [piece]
 - How to style a coffee table with one sculptural object
 - How to style an entryway console for a small apartment
 
+Pattern D (searchable details). [style] [room] with [two architectural details] and [two furniture pieces]
+- Modern entryway sitting room with wainscoting, bench seating, and a coffee table
+- Coastal living room with a beamed ceiling, slat wall, boucle chair, and travertine side table
+- [D] Built from the Dec 2026 entryway pin. Each noun is something people type: the room, the architecture visible in the render (wainscoting, arched niche, beamed ceiling, slat wall, limewash), and the furniture. Use only details that are clearly visible.
+
 Rules
 - [P] Under 100 characters.
 - [M] Front load the search phrase in the first 40 characters. Feeds truncate titles. The exact cutoff is not published.
-- [M] One style word max. One room word max. Never stack both plus a product plus a finish.
+- [M] One style word max. One room word max. Never stack both plus a product plus a finish. Pattern D lists plain nouns people search, not finishes or brand names.
 - [M] No product × room permutations. If two titles share the same product and differ only by room, kill one. Grounded in Pinterest's repetitive content rule.
 - [A] No dashes, hyphens, semicolons, or colons in any copy. Use periods.
 - [A] Sentence case. No ALL CAPS. No exclamation marks.
 
 ## 5. Description formula
 
-[M] Three short sentences. 150 to 300 characters total. Pinterest publishes no organic description length. Its merchant guidance asks for 80 characters or more on product metadata. Community members suggest 300 to 500 characters.
+[M] Pinterest publishes no organic description length. Its merchant guidance asks for 80 characters or more on product metadata. Community members suggest 300 to 500 characters.
 
+Room idea pins (Patterns A, C, D). Steps, 4 or 5 short sentences, 200 to 400 characters.
+[D] From the Dec 2026 entryway pin. A how to is the format people save to come back to.
+1. to 3. or 4. Steps that start with a verb and each name a visible piece with its material and color. "Start with an espresso bench under navy wainscoting. Layer a natural wood coffee table in front of it. Pair taupe walls with white trim to keep the contrast crisp. Anchor the room with a sisal rug."
+Last. The store, short and soft. "Find these pieces at HTGT Furniture."
+
+Hero piece pins (Pattern B). Three short sentences, 150 to 300 characters.
 1. The idea, restated with a second search phrase. "A warm modern living room built around a wood slat accent wall."
 2. The piece and why it works in the room. "The boucle accent chair softens the vertical lines and adds a place to read."
 3. Natural keywords, written as a sentence not a list. "Living room inspiration for small spaces, warm minimalist decor, and modern accent chairs."
@@ -93,7 +105,7 @@ Rules
 - [M] Keywords inside sentences. Never a comma list of tags. Grounded in Pinterest's keyword stuffing rule.
 - [P] Hashtags are optional. [M] If used, max 3, specific, at the end. Example #warmmodernlivingroom. Never generic tags like #decor.
 - [P] Topic tags are the official lever. Output 5 to 10 topics per pin that match the title and description.
-- [M] Mention HTGT or the product name once, not more. [A] Do not mention Costa Mesa or the showroom unless the pin is specifically about the showroom.
+- [M] Mention HTGT or the product name once, not more. [D] When HTGT is named, it goes in the last sentence, after the idea. [A] Do not mention Costa Mesa or the showroom unless the pin is specifically about the showroom.
 - [P] Describe what is visible in the image. Pin text must match the landing page.
 - [P] Evergreen. Pins last forever on Pinterest. [C] Avoid timely promotional language.
 
@@ -165,6 +177,7 @@ Reject
 - Does the image show a room or set with the product in it
 - Has this exact image been pinned before
 - Does the description describe only what is visible
+- Is a room idea description written as steps with the store last
 - Is the board a style plus room board
 - Is there any dash, hyphen, semicolon, or colon in the copy
 - Does the image match the landing page product
@@ -176,7 +189,7 @@ Reject
 [M] Good
 Title. Coastal entryway idea with two wood stools and a rattan mirror
 Board. Entryway Ideas and Console Styling
-Description. A small coastal entryway built around two carved wood stools under a full length rattan mirror. The stools double as a drop zone and a seat for shoes. Entryway inspiration for apartments, coastal decor, and natural wood furniture.
+Description. Start with two carved wood stools under a full length rattan mirror. Set them close so they double as a drop zone and a seat for shoes. Keep the walls white and the floor light to hold the coastal feel. Find these pieces at HTGT Furniture.
 Keywords. coastal entryway ideas, small entryway bench, rattan mirror entryway, wood entry stool, coastal home decor
 
 [D] Bad (do not generate)
