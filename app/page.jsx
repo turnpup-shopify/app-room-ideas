@@ -2906,7 +2906,7 @@ function InstagramStoryModal({ draft, onClose, onPost }) {
               <p className="absolute inset-x-0 top-0 p-3 bg-gradient-to-b from-black/60 to-transparent text-white text-[11px] font-semibold">{meta.instagram.username}</p>
             )}
           </div>
-          <p className="text-[11px] text-stone-500 mt-2">Posted as an 8 second Story: the image with a slow push in, no sound, and a “Shop this look · link in bio” label in the lower right. It's up for 24 hours.</p>
+          <p className="text-[11px] text-stone-500 mt-2">Posted as an 8 second Story: the image with a slow push in, no sound, and a “Shop this look · link in bio” label centered near the bottom. It's up for 24 hours.</p>
         </div>
 
         {/* Fields */}
