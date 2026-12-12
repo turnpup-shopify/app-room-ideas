@@ -35,6 +35,8 @@ instagram-posted.json
 # Local render copies and stitched Story videos
 story-frames/
 story-videos/
+# Card images cropped to another format
+crops/
 
 # Render recipes and keep/reject ratings (feeds scene and filler weighting)
 render-log.json

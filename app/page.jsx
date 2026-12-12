@@ -526,6 +526,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   const [fbAdCreated, setFbAdCreated] = useState(null); // { adsManagerUrl } once a paused ad exists for this image
   const [storyDraft, setStoryDraft] = useState(null); // Instagram Story review modal state while it's open
   const [storyPosted, setStoryPosted] = useState(null); // { permalink } once this image is on Instagram
+  const [cropping, setCropping] = useState(null); // aspect being cropped to
+  const [cropError, setCropError] = useState(null);
   const [pinError, setPinError] = useState(null);
   // Pinterest publish state
   const [pinPosting, setPinPosting] = useState(false);
@@ -795,21 +797,51 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       setRunning: setGenerating,
       setError: setGenError,
       onImage: (url, sentPrompt, sentProducts) => {
-        setGeneratedImage(url);
-        setImageAspect(aspect);
-        const logged = logRender(url, aspect);
+        const logged = showImage(url, aspect);
         checkImage({ url, aspect, sentPrompt, sentProducts, logged, redo });
-        setRejectPanel(null);
-        if (aspect === '2:3') prefetchPinCopy(url);
-        onImage?.({ url, aspect, name: roomImageName(styleName, combinationName, aspect) });
-        setFbAdCreated(null);
-        setStoryPosted(null);
-        setPinPosted(null);
-        setPinSavedForLater(false);
-        setPublished(false);
-        setGalleryStatus({});
       },
     });
+  }
+
+  // Put a new image on the card (a render or a crop) and clear everything tied to the old one.
+  // Resolves to the logged render id.
+  function showImage(url, aspect, logExtra) {
+    setGeneratedImage(url);
+    setImageAspect(aspect);
+    const logged = logRender(url, aspect, logExtra);
+    setRejectPanel(null);
+    if (aspect === '2:3') prefetchPinCopy(url);
+    onImage?.({ url, aspect, name: roomImageName(styleName, combinationName, aspect) });
+    setFbAdCreated(null);
+    setStoryPosted(null);
+    setPinPosted(null);
+    setPinSavedForLater(false);
+    setPublished(false);
+    setGalleryStatus({});
+    setCropError(null);
+    return logged;
+  }
+
+  // Center-crop the card's image to another format instead of rendering again (2:3 → 9:16 for a Story)
+  async function cropImage(aspect) {
+    setCropping(aspect);
+    setCropError(null);
+    try {
+      const res = await fetch('/api/crop', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageUrl: generatedImage, aspect }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Crop failed');
+      checkSeqRef.current++; // the old image's check no longer applies
+      setCheck(null);
+      showImage(data.url, aspect, { croppedFrom: renderId });
+    } catch (err) {
+      setCropError(err.message);
+    } finally {
+      setCropping(null);
+    }
   }
 
   // Claude compares the new render with the product photos and image rules. A major issue
@@ -847,7 +879,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
 
   // Log the render and its recipe so keep/reject ratings can weight future scene and filler picks.
   // Resolves to the render id (null if logging failed).
-  async function logRender(imageUrl, aspect) {
+  async function logRender(imageUrl, aspect, extra = {}) {
     setRenderId(null);
     setRating(null);
     try {
@@ -867,6 +899,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           twist: scene?.twist || null,
           twistInvented: !!scene?.twist && twistInvented,
           products: activeProducts.filter((p) => selectedIds.has(p.id)),
+          ...extra,
         }),
       });
       const data = await res.json();
@@ -2378,6 +2411,22 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
               <div className="border-t border-stone-100 my-1" />
             </>
           )}
+          {/* Crop to another format without rendering again */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-stone-500">Crop to</span>
+            {IMAGE_FORMATS.filter((f) => f.aspect !== imageAspect).map((f) => (
+              <button
+                key={f.aspect}
+                onClick={() => cropImage(f.aspect)}
+                disabled={!!cropping || generating}
+                title={`Center-crop this image to ${f.label} ${f.aspect}. It replaces the image on this card; the original stays in the render log.`}
+                className="text-xs px-2 py-1 rounded-md border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-50"
+              >
+                {cropping === f.aspect ? 'Cropping…' : `${f.label} ${f.aspect}`}
+              </button>
+            ))}
+          </div>
+          {cropError && <p className="text-xs text-red-600">{cropError}</p>}
           {/* Square images can go back into a product's own gallery */}
           {imageAspect === '1:1' && (() => {
             const galleryProducts = activeProducts.filter((p) => selectedIds.has(p.id));
