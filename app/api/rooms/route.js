@@ -67,6 +67,7 @@ export async function POST(request) {
       const { prompt, scene, itemList } = await buildPrompt(room, filters, accessoriesList, twistAvoid);
       return {
         style: room.style,
+        ...(room.blend && { blend: room.blend }),
         combinationName: room.combinationName,
         score: room.score,
         prompt,

@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { parseHashtags, dedupeHashtags } from '../lib/hashtags.js';
-import { STYLE_NAMES } from '../lib/styleProfiles.js';
+import { STYLE_NAMES, roomStyleName } from '../lib/styleProfiles.js';
 import { layoutParagraph } from '../lib/sceneLayout.js';
 
 // ─── Style badge colors ───────────────────────────────────────────────────────
@@ -454,6 +454,7 @@ function PinterestIcon({ className }) {
 
 // ─── RoomCard ─────────────────────────────────────────────────────────────────
 function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], generatedWith = {}, pinterestConnected = false, pinterestBoard = null, pinterestBoards = [], onPinterestBoardsChange, onPinterestAuthError, onPinSavedForLater, pinLog = () => {}, bulkRequest = null, onImage, onBulkSettled, onShotPack }) {
+  const styleName = roomStyleName(room); // "Coastal Traditional" in Coastal mode; room.style stays the product style
   const [prompt, setPrompt] = useState(room.prompt);
   const [autoPrompt, setAutoPrompt] = useState(room.prompt); // last prompt built from scene + products
   const [replacedEdit, setReplacedEdit] = useState(null); // hand-edited prompt a rebuild replaced (for Undo)
@@ -653,6 +654,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       if (targetRoomType) body.roomType = targetRoomType;
       body.promptOverrides = { lighting: generatedWith.lighting, camera: generatedWith.camera, mode: generatedWith.mode };
       if (generatedWith.looseStyle) body.looseStyle = true;
+      if (generatedWith.coastal) body.coastal = true;
       const activeHandles = featuredProductHandles.filter(h => h.trim());
       if (activeHandles.length > 0) body.featuredProductHandles = activeHandles;
       const res = await fetch('/api/rooms/reshuffle', {
@@ -751,7 +753,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          style: room.style,
+          style: styleName,
           roomType: scene?.room_type || combinationName,
           products: activeProducts.filter((p) => selectedIds.has(p.id)).map((p) => ({ title: p.title, productType: p.productType })),
         }),
@@ -782,7 +784,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     let headline = '';
     if (overlayOn) {
       headline = overlayText.trim() || (await draftOverlayHeadline())
-        || `${room.style} ${scene?.room_type || combinationName} Ideas That Actually Work`;
+        || `${styleName} ${scene?.room_type || combinationName} Ideas That Actually Work`;
       setOverlayText(headline);
     }
     return runQueuedGeneration({
@@ -799,7 +801,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         checkImage({ url, aspect, sentPrompt, sentProducts, logged, redo });
         setRejectPanel(null);
         if (aspect === '2:3') prefetchPinCopy(url);
-        onImage?.({ url, aspect, name: roomImageName(room.style, combinationName, aspect) });
+        onImage?.({ url, aspect, name: roomImageName(styleName, combinationName, aspect) });
         setFbAdCreated(null);
         setStoryPosted(null);
         setPinPosted(null);
@@ -1048,7 +1050,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           imageUrl: generatedImage,
           productId: product.id,
           productTitle: product.title,
-          alt: `${product.title} in a ${room.style.toLowerCase()} ${combinationName.toLowerCase()}`,
+          alt: `${product.title} in a ${styleName.toLowerCase()} ${combinationName.toLowerCase()}`,
         }),
       });
       const data = await res.json();
@@ -1069,8 +1071,8 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           imageUrl: generatedImage,
-          roomName: `${room.style} ${combinationName}`,
-          style: room.style,
+          roomName: `${styleName} ${combinationName}`,
+          style: styleName,
           scene,
           products: activeProducts
             .filter((p) => selectedIds.has(p.id))
@@ -1100,7 +1102,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          styleName: room.style,
+          styleName,
           prompt,
           products: activeProducts.filter((p) => selectedIds.has(p.id)).map((p) => ({ title: p.title, images: p.images })),
         }),
@@ -1110,7 +1112,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${room.style.toLowerCase().replace(/\s+/g, '-')}.zip`;
+      a.download = `${styleName.toLowerCase().replace(/\s+/g, '-')}.zip`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
@@ -1127,7 +1129,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     const heroHandle = featured.length === 1 && selectedProducts.some((p) => p.handle === featured[0]) ? featured[0] : undefined;
     setFbAd({
       imageUrl: generatedImage,
-      name: `${room.style} ${combinationName} ${new Date().toISOString().slice(0, 10)}`,
+      name: `${styleName} ${combinationName} ${new Date().toISOString().slice(0, 10)}`,
       primaryText: '', headline: '', description: '', link: '', cta: 'SHOP_NOW',
       loading: true, error: null, busy: false,
     });
@@ -1137,7 +1139,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           imageUrl: generatedImage,
-          style: room.style,
+          style: styleName,
           roomType: scene?.room_type || combinationName,
           heroHandle,
           products: selectedProducts.map((p) => ({ title: p.title, handle: p.handle, productType: p.productType, materials: p.materials, dimensions: p.dimensions })),
@@ -1197,7 +1199,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     setSavingPin(true);
     setPinError(null);
     try {
-      await downloadImage(imageUrl, `${roomImageName(room.style, combinationName, imageAspect)}.jpg`);
+      await downloadImage(imageUrl, `${roomImageName(styleName, combinationName, imageAspect)}.jpg`);
       setPinSaved(true);
     } catch (err) {
       setPinError(err.message);
@@ -1222,7 +1224,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         imageUrl,
-        style: room.style,
+        style: styleName,
         roomType: scene?.room_type || combinationName,
         scene,
         products: selectedProducts.map((p) => ({ title: p.title, handle: p.handle, productType: p.productType, materials: p.materials, dimensions: p.dimensions })),
@@ -1297,7 +1299,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           imageUrl: draft.imageUrl,
-          roomName: `${room.style} ${combinationName}`,
+          roomName: `${styleName} ${combinationName}`,
           title: draft.title,
           body: draft.body,
           hashtags: draft.hashtags,
@@ -1425,7 +1427,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
         <div className="relative group">
           <img
             src={generatedImage}
-            alt={`Generated ${room.style} room scene`}
+            alt={`Generated ${styleName} room scene`}
             className="w-full object-cover"
             style={{ aspectRatio: imageAspect.replace(':', '/') }}
           />
@@ -1629,7 +1631,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       {/* Card header */}
       <div className="flex items-center justify-between px-5 py-4 border-b border-stone-100">
         <span className={`text-xs font-semibold uppercase tracking-widest px-3 py-1 rounded-full ${badgeClass(room.style)}`}>
-          {room.style}
+          {styleName}
         </span>
         <div className="flex items-center gap-1.5">
           <span className="text-[10px] font-medium text-stone-400 uppercase tracking-wide">Combo:</span>
@@ -4744,6 +4746,7 @@ export default function Page() {
     count: '',
     productCount: 3,
     looseStyle: '', // '1' = slots can use other styles' products (see buildRooms)
+    coastal: '', // '1' = Coastal mode: every room blends Coastal with its own style
     featuredProducts: [null, null, null],
   });
 
@@ -5076,11 +5079,11 @@ export default function Page() {
   }
 
   function clearFilters() {
-    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, looseStyle: '', featuredProducts: [null, null, null] });
+    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, looseStyle: '', coastal: '', featuredProducts: [null, null, null] });
   }
 
   const hasActiveFilters =
-    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.looseStyle || filters.featuredProducts.some(p => p)) ||
+    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.looseStyle || filters.coastal || filters.featuredProducts.some(p => p)) ||
     filters.productCount !== 3;
 
   async function loadSuggestions(refresh = false) {
@@ -5172,7 +5175,7 @@ export default function Page() {
     const nonEmptyHandles = source.featuredProducts.filter(p => p).map(p => p.handle);
     if (nonEmptyHandles.length > 0) activeFilters.featuredProducts = nonEmptyHandles;
     if (mode !== 'standard') activeFilters.mode = mode;
-    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle });
+    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle, coastal: !!activeFilters.coastal });
 
     try {
       const res = await fetch('/api/rooms', {
@@ -6044,6 +6047,19 @@ export default function Page() {
               className="rounded border-stone-300"
             />
             Any style products
+          </label>
+
+          <label
+            className="flex items-center gap-1.5 ml-2 pl-3 border-l border-stone-200 text-xs text-stone-600 cursor-pointer whitespace-nowrap"
+            title="Every room blends Coastal with its style (Coastal Traditional, Coastal Brutalist…): products, decor, and scenes can come from either style, and the arrows offer both"
+          >
+            <input
+              type="checkbox"
+              checked={!!filters.coastal}
+              onChange={(e) => setFilter('coastal', e.target.checked ? '1' : '')}
+              className="rounded border-stone-300"
+            />
+            🌊 Coastal mode
           </label>
 
           {hasActiveFilters && (

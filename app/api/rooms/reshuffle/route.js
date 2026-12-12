@@ -11,11 +11,11 @@ import { buildPrompt } from '../../../../lib/promptBuilder.js';
  * Also returns a scene that fits the new combination (prompt, scene, itemList).
  *
  * Body: { style: string, productCount?: number, roomType?: string, featuredProductHandles?: string[],
- *         promptOverrides?: { lighting, camera, mode } }  — the filters the card was generated with
+ *         promptOverrides?: { lighting, camera, mode }, looseStyle?, coastal? }  — the filters the card was generated with
  */
 export async function POST(request) {
   try {
-    const { style, productCount = 3, roomType, featuredProductHandles, promptOverrides = {}, looseStyle } = await request.json();
+    const { style, productCount = 3, roomType, featuredProductHandles, promptOverrides = {}, looseStyle, coastal } = await request.json();
 
     if (!style) {
       return NextResponse.json({ error: 'style is required' }, { status: 400 });
@@ -31,6 +31,7 @@ export async function POST(request) {
     };
     if (roomType) filters.roomType = roomType;
     if (looseStyle) filters.looseStyle = '1';
+    if (coastal) filters.coastal = '1';
 
     // Resolve featured product handles if provided
     if (featuredProductHandles?.length > 0) {
@@ -78,6 +79,7 @@ export async function POST(request) {
 
     return NextResponse.json({
       style: room.style,
+      ...(room.blend && { blend: room.blend }),
       combinationName: room.combinationName,
       score: room.score,
       prompt,
