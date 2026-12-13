@@ -21,11 +21,11 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 - Materials: rough sandstone, smooth plaster, honed limestone steps, still dark water, lily pads
 
 ## Moss forest room
-- Setting: A plaster-walled room with one wall left open as a wide frame onto a misty old forest; the stone paver floor runs straight out into the trees, and velvet moss creeps in across the pavers and up the base of the walls. A fern grows from a crack beside a built-in stone bench.
+- Setting: A plaster-walled room with one wall left open as a wide frame onto an old forest, a soft mist lying deep among the far trees; the stone paver floor runs straight out into the trees, and velvet moss creeps in across the pavers and up the base of the walls. A fern grows from a crack beside a built-in stone bench.
 - Placement: The hero piece sits on the pavers just inside the open wall, the forest behind it.
 - Lived-in details: Muddy boots by the opening, a teapot and cup on the bench, a candle burned halfway down.
-- Lighting: Soft morning fog backlit by sun breaking through the canopy in visible shafts that reach into the room and land on the hero piece.
-- Color grade: Deep moss and emerald, soft silver mist, warm plaster; moody but never dark.
+- Lighting: Soft morning sun filtering through the canopy, a few gentle light shafts out among the trees; inside, the air is clear and the hero piece is lit by natural daylight from the opening.
+- Color grade: Deep moss and emerald, warm plaster, a hint of silver mist in the far trees; moody but never dark, natural contrast up close.
 - Camera: Vertical, from inside the room looking out, the edge of the plaster wall soft in the foreground, 35mm look.
 - Materials: lime plaster, weathered stone pavers, velvet moss, ferns, bark
 
@@ -39,7 +39,7 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 - Materials: smooth terracotta plaster, fine rippled sand, sun-dried wood
 
 ## Salt lake pavilion
-- Setting: A low white plaster pavilion with one side completely open onto a mirror-flat salt lake; a thin sheet of still water has crept in over the threshold, so the polished floor reflects the sky. A slim built-in plaster shelf runs along the back wall.
+- Setting: A low white plaster pavilion with one side completely open onto a mirror-flat salt lake; the still water stops at the threshold, and the polished floor reflects the sky. A slim built-in plaster shelf runs along the back wall.
 - Placement: The hero piece stands in the dry middle of the pavilion floor, the open side and the lake beyond it.
 - Lived-in details: A folded towel on the shelf, a glass carafe of water and one glass, a small radio.
 - Lighting: Blue hour just after sunset, the horizon glowing apricot and lilac, soft skylight with a faint warm rim on the hero piece.
@@ -48,28 +48,28 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 - Materials: chalk white plaster, polished concrete floor, wet salt crust, mirror-still water
 
 ## Hot spring house
-- Setting: A home built into white travertine terraces: each floor level is a smooth stone step, and shallow pools of milky turquoise water sit inside the house itself, between the living area and a wide opening onto the hillside. Light steam drifts through the room.
-- Placement: The hero piece sits on a dry, flat terrace level between two pools.
+- Setting: A home built into white travertine terraces: each floor level is a smooth stone step, and one shallow pool of milky turquoise water sits inside the house itself, on one side of the living area, near a wide opening onto the hillside.
+- Placement: The hero piece sits on a dry, flat terrace level with the pool to one side of it.
 - Lived-in details: A linen robe over a stone ledge, a ceramic cup steaming, a paperback left open.
-- Lighting: Early morning sun low through the opening, steam catching the light, soft gold on the white stone.
+- Lighting: Early morning sun low through the opening, soft gold on the white stone; at most a faint wisp of steam over the far edge of the pool, the air around the furniture clear.
 - Color grade: Chalk white, milky turquoise, and pale gold; luminous and soft, the hero piece the richest tone in the frame.
-- Camera: Vertical, from slightly above on the terrace below, the pool edges leading the eye to the hero piece.
+- Camera: Vertical, from slightly above on the terrace below, the pool's edge leading the eye to the hero piece.
 - Materials: rippled white travertine, lime plaster, milky mineral water
 
 ## Snow meadow living room
-- Setting: A warm oak-floored living room whose glass wall has simply been removed, so the room meets a silent snowfield at the edge of a pine forest; a little snow has drifted onto the floorboards at the edge. A plaster fireplace burns on the back wall.
+- Setting: A warm oak-floored living room whose glass wall has simply been removed, so the room meets a silent snowfield at the edge of a pine forest; the snow stops at the edge of the floorboards. A plaster fireplace burns on the back wall.
 - Placement: The hero piece sits near the open edge, half in the firelight, half in the cool snow light.
 - Lived-in details: Wool socks drying by the fire, a mug of cocoa, a novel with a ribbon bookmark.
 - Lighting: Blue dusk with soft falling snow outside; the fire is the only warm light, rimming the hero piece in amber.
 - Color grade: Cool blue and white snow against warm amber oak and firelight; cinematic and quiet.
-- Camera: Vertical, eye level from inside the room, snowflakes blurred close to the lens at the open edge.
+- Camera: Vertical, eye level from inside the room, the snowfall outside the open edge, nothing on or near the lens.
 - Materials: wide oak floorboards, warm white plaster, fresh powder snow, frosted pine
 
 ## Sea grotto lounge
 - Setting: A cave-like living room carved into a pale sea cliff, its ceiling a smooth rough-hewn vault; turquoise seawater fills a pool across half the floor and opens to the sea through a low arch. Built-in stone ledges serve as shelves and seats.
 - Placement: The hero piece sits on the dry stone floor beside the pool, the arch and the bright sea behind it.
 - Lived-in details: A snorkel mask hanging on a peg, a bowl of lemons, a newspaper folded to the crossword.
-- Lighting: Bright sun outside bouncing off the water, rippling caustic light dancing across the cave ceiling and walls.
+- Lighting: Bright sun outside bouncing off the water, a soft ripple of reflected light on the cave ceiling only; the walls and the hero piece in clear, natural light.
 - Color grade: Glowing turquoise and aqua against warm pale limestone; fresh and saturated.
 - Camera: Vertical, from deeper in the cave looking toward the arch, the rough cave wall soft in the foreground.
 - Materials: rough-hewn limestone, smooth plaster ledges, clear turquoise seawater
@@ -85,13 +85,13 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 
 ## Tide pool living room
 (styles: Coastal)
-- Setting: A living room at low tide: limewashed walls with wide arched openings stand on a floor of smooth wet sand and flat rock shelves, and clear tide pools with pale anemones and sea glass sit right in the room. Beyond the arches, the sea has pulled far back across glistening flats.
-- Placement: The hero piece sits on a dry, flat rock shelf between two tide pools.
+- Setting: A living room at low tide: limewashed walls with wide arched openings stand on a floor of flat dry rock shelves, and one clear tide pool with pale anemones and sea glass sits in the room along one side. Beyond the arches, the sea has pulled far back across glistening flats.
+- Placement: The hero piece sits on a dry, flat rock shelf with the tide pool to one side of it.
 - Lived-in details: A woven basket of collected shells, a pair of canvas sneakers by a pool, a field guide to seashells left open.
-- Lighting: Soft late-morning sun through a thin marine haze, wet surfaces catching gentle highlights.
+- Lighting: Soft late-morning sun, clear air, the tide pool and the far flats catching gentle highlights.
 - Color grade: Washed sand, sea-glass green, and soft gray-blue; fresh and quiet, the hero piece the clearest color in frame.
-- Camera: Vertical, low over a tide pool in the near foreground, the arches and the far water behind the hero piece.
-- Materials: limewash, wet rippled sand, smooth dark rock, clear seawater, sea glass
+- Camera: Vertical, low from the dry rock with the tide pool at one side of the frame, the arches and the far water behind the hero piece.
+- Materials: limewash, smooth dry rock shelves, rippled sand beyond the arches, clear seawater, sea glass
 
 ## Scallop shell vault
 (styles: Coastal)
