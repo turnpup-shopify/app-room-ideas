@@ -4,7 +4,7 @@ import { Fragment, useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { parseHashtags, dedupeHashtags } from '../lib/hashtags.js';
 import { STYLE_NAMES, roomStyleName } from '../lib/styleProfiles.js';
-import { layoutParagraph } from '../lib/sceneLayout.js';
+import { layoutParagraph, mirrorRoomNote, roomCue } from '../lib/sceneLayout.js';
 
 // ─── Style badge colors ───────────────────────────────────────────────────────
 const STYLE_COLORS = {
@@ -98,7 +98,7 @@ function assemblePromptFromScene(scene, itemList) {
   parts.push(`Featured products: ${withArticle(itemList)}.`);
   parts.push(PRODUCT_FIDELITY_INSTRUCTION);
   parts.push(PRODUCT_STAGING_INSTRUCTION);
-  if (/\bmirror/i.test(itemList))  parts.push(MIRROR_REALISM_INSTRUCTION);
+  if (/\bmirror/i.test(itemList))  parts.push([MIRROR_REALISM_INSTRUCTION, mirrorRoomNote(scene.room_type)].filter(Boolean).join(' '));
   if (scene.materials)                   parts.push(`Materials: ${scene.materials}.`);
   if (scene.lighting)                    parts.push(`Lighting: ${scene.lighting}.`);
   if (scene.camera)                      parts.push(`Camera: ${scene.camera}.`);
@@ -369,14 +369,16 @@ function withCamera(prompt, camera) {
 }
 
 // Appended to the prompt for a Pinterest 2:3 render when exactly one product is featured
-function singleProductPinFraming(productName, isMirror = false) {
+function singleProductPinFraming(productName, isMirror = false, roomType = '') {
+  const cue = roomCue(roomType);
   return 'FINAL FRAMING (overrides any earlier camera or room description):\n' +
     `Crop the scene to the ${productName} only.\n` +
     'Product fills 50 to 70 percent of frame height, fully visible.\n' +
     'Keep only the wall and floor directly behind it\n' +
     'and at most one supporting object.\n' +
     'Treat every other furniture piece above as off camera.\n' +
-    (isMirror ? 'Off-camera pieces still show in the mirror\'s reflection: it reflects the room behind the camera, not this wall.\n' : '') +
+    (cue ? `It must still read as a ${cue.room} at a glance: keep ${cue.inFrame} in frame.\n` : '') +
+    (isMirror ? `Off-camera pieces still show in the mirror's reflection: it reflects the room behind the camera, not this wall${cue ? `, so it shows ${cue.reflection}` : ''}.\n` : '') +
     '2:3 vertical. No wide shot.';
 }
 
@@ -720,7 +722,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     const featured = featuredHandles.length === 1 && selectedProducts.find((p) => p.handle === featuredHandles[0]);
     const framedPrompt = [
       prompt,
-      aspectRatio === '2:3' && featured && singleProductPinFraming(featured.title, /mirror/i.test(`${featured.productType} ${featured.title}`)),
+      aspectRatio === '2:3' && featured && singleProductPinFraming(featured.title, /mirror/i.test(`${featured.productType} ${featured.title}`), scene?.room_type || combinationName),
       headline && textOverlayInstructions(headline, nextOverlayStyle()),
     ].filter(Boolean).join('\n\n');
     const body = JSON.stringify({
