@@ -1069,13 +1069,26 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
 
   // "Create all images" on the page: render this card in the requested format
   // A run that started before this card existed (shot pack added mid-run) isn't counting on it
+  // A card busy with another format renders this one when it finishes; one already making it is counted done
   const bulkAtMountRef = useRef(bulkRequest?.id);
+  const bulkWaitingRef = useRef(null);
   useEffect(() => {
     if (!bulkRequest || bulkRequest.id === bulkAtMountRef.current) return;
-    if (generating || genQueued) { onBulkSettled?.(); return; }
+    if (generating || genQueued) {
+      if (pendingAspect === bulkRequest.aspect) onBulkSettled?.();
+      else bulkWaitingRef.current = bulkRequest.aspect;
+      return;
+    }
     generateImage(bulkRequest.aspect).finally(() => onBulkSettled?.());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bulkRequest?.id]);
+  useEffect(() => {
+    if (generating || genQueued || !bulkWaitingRef.current) return;
+    const aspect = bulkWaitingRef.current;
+    bulkWaitingRef.current = null;
+    generateImage(aspect).finally(() => onBulkSettled?.());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generating, genQueued]);
 
   async function addImageToProduct() {
     const product = activeProducts.find((p) => p.id === galleryProductId);
@@ -5695,6 +5708,12 @@ export default function Page() {
     setBulk({ id: Date.now(), aspect, total: rooms.length, done: 0 });
   }
 
+  // One click: a 2:3 pin image for every card that doesn't have one yet; the rest queue 2 at a time
+  const needPinImage = rooms.filter((r) => roomImages[r.uid]?.aspect !== '2:3');
+  function createMissingPinImages() {
+    setBulk({ id: Date.now(), aspect: '2:3', total: needPinImage.length, done: 0, uids: new Set(needPinImage.map((r) => r.uid)) });
+  }
+
   // Zip of just the rendered images (metadata stripped), saved through the browser
   async function downloadAllImages() {
     const images = rooms.map((r) => roomImages[r.uid]).filter(Boolean);
@@ -6811,6 +6830,14 @@ export default function Page() {
 
         {rooms.length > 0 && !loading && (
           <div className="ml-auto flex items-center gap-2">
+            <button
+              onClick={createMissingPinImages}
+              disabled={(!!bulk && bulk.done < bulk.total) || needPinImage.length === 0}
+              title="Renders a Pinterest 2:3 image on every card that doesn't have one yet, 2 at a time; the rest wait in the queue"
+              className="px-4 py-3 bg-red-600 text-white text-sm font-medium rounded-xl hover:bg-red-500 disabled:opacity-50 transition-colors"
+            >
+              {needPinImage.length === 0 ? 'All cards have 2:3 ✓' : `2:3 for All (${needPinImage.length})`}
+            </button>
             <div className="relative">
               <button
                 onClick={() => setBulkMenuOpen((o) => !o)}
@@ -6878,7 +6905,7 @@ export default function Page() {
           {rooms.map((room, i) => (
             <RoomCard key={room.uid} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} generatedWith={generatedWith} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards}
                 onPinterestBoardsChange={setPinterestBoards} onPinSavedForLater={fetchSavedPins} onPinterestAuthError={fetchPinterestStatus} pinLog={pinLog}
-              bulkRequest={bulk && { id: bulk.id, aspect: bulk.aspect }}
+              bulkRequest={bulk && (!bulk.uids || bulk.uids.has(room.uid)) ? { id: bulk.id, aspect: bulk.aspect } : null}
               onImage={(img) => setRoomImages((m) => ({ ...m, [room.uid]: img }))}
               onBulkSettled={() => setBulk((b) => b && { ...b, done: b.done + 1 })}
               onShotPack={(shots) => setRooms((list) => {
