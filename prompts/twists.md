@@ -3,7 +3,8 @@
 One per room: the unexpected element that makes a vignette memorable instead of a catalog shot.
 `buildPrompt` picks one (lib/twists.js), favoring lines whose renders get kept and skipping ones
 used in the last 20 renders. Each line is one `- ` sentence, optionally scoped with
-`(styles: Coastal, Rustic)` to the room's design style. Edit freely; ✨ Invent on a card drafts a
+`(styles: Coastal, Rustic)` to the room's design style. `{a|b|c}` in a line picks one option per render
+(e.g. a curtain color), so one line can vary without crowding its category. Edit freely; ✨ Invent on a card drafts a
 new one with Claude, and an invented one is added under "Invented (kept)" once its render is kept.
 
 Rules for good lines: tasteful, photographable, believable in a real home; never on a seat,
@@ -25,7 +26,7 @@ never on or covering a featured product, no people, no readable text or logos.
 ## Light
 - Late afternoon sun cuts through window mullions and lays long striped shadows across the floor and up one wall.
 - Dappled shadows of leaves from a tree outside fall across the wall and the floor.
-- A sheer linen curtain glows amber in low sun, one panel lifted by a breeze from the open window.
+- A floor-length curtain in heavy {dark chocolate brown|deep burgundy|midnight navy|charcoal gray} {velvet|wool|linen} hangs in soft full folds beside the window, catching the low sun along its edge.
 - It's blue hour: the windows are deep blue outside while lamps glow warm inside.
 - Rippling reflected light from water outside plays across the ceiling. (styles: Coastal, Modern, Contemporary, Mid-Century Modern, Organic Modern)
 - A single shaft of morning light catches floating dust in the air.
