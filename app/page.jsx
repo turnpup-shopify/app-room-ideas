@@ -657,6 +657,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       body.promptOverrides = { lighting: generatedWith.lighting, camera: generatedWith.camera, mode: generatedWith.mode };
       if (generatedWith.looseStyle) body.looseStyle = true;
       if (generatedWith.coastal) body.coastal = true;
+      if (generatedWith.scrollStop) body.scrollStop = true;
       const activeHandles = featuredProductHandles.filter(h => h.trim());
       if (activeHandles.length > 0) body.featuredProductHandles = activeHandles;
       const res = await fetch('/api/rooms/reshuffle', {
@@ -898,6 +899,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           accessories: scene?.accessories,
           twist: scene?.twist || null,
           twistInvented: !!scene?.twist && twistInvented,
+          scrollStop: !!scene?.scroll_stop,
           products: activeProducts.filter((p) => selectedIds.has(p.id)),
           ...extra,
         }),
@@ -4796,6 +4798,7 @@ export default function Page() {
     productCount: 3,
     looseStyle: '', // '1' = slots can use other styles' products (see buildRooms)
     coastal: '', // '1' = Coastal mode: every room blends Coastal with its own style
+    scrollStop: '', // '1' = Scroll stopper mode: dramatic light, rich grade, feed-first camera (lib/scrollStop.js)
     featuredProducts: [null, null, null],
   });
 
@@ -5128,11 +5131,11 @@ export default function Page() {
   }
 
   function clearFilters() {
-    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, looseStyle: '', coastal: '', featuredProducts: [null, null, null] });
+    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, looseStyle: '', coastal: '', scrollStop: '', featuredProducts: [null, null, null] });
   }
 
   const hasActiveFilters =
-    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.looseStyle || filters.coastal || filters.featuredProducts.some(p => p)) ||
+    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.looseStyle || filters.coastal || filters.scrollStop || filters.featuredProducts.some(p => p)) ||
     filters.productCount !== 3;
 
   async function loadSuggestions(refresh = false) {
@@ -5224,7 +5227,7 @@ export default function Page() {
     const nonEmptyHandles = source.featuredProducts.filter(p => p).map(p => p.handle);
     if (nonEmptyHandles.length > 0) activeFilters.featuredProducts = nonEmptyHandles;
     if (mode !== 'standard') activeFilters.mode = mode;
-    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle, coastal: !!activeFilters.coastal });
+    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle, coastal: !!activeFilters.coastal, scrollStop: !!activeFilters.scrollStop });
 
     try {
       const res = await fetch('/api/rooms', {
@@ -6109,6 +6112,19 @@ export default function Page() {
               className="rounded border-stone-300"
             />
             🌊 Coastal mode
+          </label>
+
+          <label
+            className="flex items-center gap-1.5 ml-2 pl-3 border-l border-stone-200 text-xs text-stone-600 cursor-pointer whitespace-nowrap"
+            title="Rooms built to stop the scroll on Pinterest: lamp-lit or raking light, deep shadows, one bold color or object, a tighter vertical crop, and a bolder signature detail. Your Lighting and Camera filters still win."
+          >
+            <input
+              type="checkbox"
+              checked={!!filters.scrollStop}
+              onChange={(e) => setFilter('scrollStop', e.target.checked ? '1' : '')}
+              className="rounded border-stone-300"
+            />
+            ⚡ Scroll stopper
           </label>
 
           {hasActiveFilters && (

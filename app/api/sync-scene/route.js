@@ -85,11 +85,19 @@ export async function POST(request) {
     );
   }
 
+  // Scroll stopper mode replaced the lighting, color grade, and camera (lib/scrollStop.js)
+  if (scene.scroll_stop) {
+    return NextResponse.json(
+      { error: 'This scene was restyled by Scroll stopper mode, so syncing would overwrite the sheet row with that look. Sync is off for these scenes.' },
+      { status: 409 }
+    );
+  }
+
   const KEY_TO_HEADER = {
     room_type:  'rooms',
     style_tags: 'styles',
   };
-  const SKIP_KEYS = new Set(['accessories', 'twist', 'design_style', 'adapted_style']); // not on the scenes sheet
+  const SKIP_KEYS = new Set(['accessories', 'twist', 'design_style', 'adapted_style', 'scroll_stop']); // not on the scenes sheet
 
   const mapped = {};
   for (const [key, value] of Object.entries(scene)) {
