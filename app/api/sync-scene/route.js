@@ -93,11 +93,19 @@ export async function POST(request) {
     );
   }
 
+  // Surreal mode replaced the whole room with a fantasy set (lib/surreal.js)
+  if (scene.surreal) {
+    return NextResponse.json(
+      { error: `This scene was replaced by the surreal set "${scene.surreal}", so syncing would overwrite the sheet row with it. Edit sets in ☰ → Surreal Sets instead.` },
+      { status: 409 }
+    );
+  }
+
   const KEY_TO_HEADER = {
     room_type:  'rooms',
     style_tags: 'styles',
   };
-  const SKIP_KEYS = new Set(['accessories', 'twist', 'design_style', 'adapted_style', 'scroll_stop']); // not on the scenes sheet
+  const SKIP_KEYS = new Set(['accessories', 'twist', 'design_style', 'adapted_style', 'scroll_stop', 'surreal']); // not on the scenes sheet
 
   const mapped = {};
   for (const [key, value] of Object.entries(scene)) {

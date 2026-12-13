@@ -6,7 +6,7 @@ import { cacheFrame } from '../../../lib/storyFrames.js';
 
 /**
  * POST /api/renders
- * { action: 'log', imageUrl, aspect, style, combinationName, roomType, sceneRow, shot, accessories, twist, twistInvented, products, croppedFrom?, scrollStop? }
+ * { action: 'log', imageUrl, aspect, style, combinationName, roomType, sceneRow, shot, accessories, twist, twistInvented, products, croppedFrom?, scrollStop?, surreal? }
  *   → { id }   Logs a new render and its recipe.
  * { action: 'rate', id, rating: 'keep' | 'reject' | null, reason? }
  *   → { ok }   Rates a logged render.
@@ -53,6 +53,7 @@ export async function POST(request) {
         products: (body.products || []).map((p) => ({ handle: p.handle, accessory: !!p.accessory })),
         ...(body.croppedFrom && { croppedFrom: body.croppedFrom }), // a crop of another logged render
         ...(body.scrollStop && { scrollStop: true }), // made in Scroll stopper mode, to compare pin results
+        ...(body.surreal && { surreal: String(body.surreal) }), // the Surreal mode set it was made in (weights set picks)
       });
       cacheFrame(id, body.aspect); // local copy for stitched Stories
       return NextResponse.json({ id });

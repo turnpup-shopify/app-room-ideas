@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { Fragment, useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import { parseHashtags, dedupeHashtags } from '../lib/hashtags.js';
 import { STYLE_NAMES, roomStyleName } from '../lib/styleProfiles.js';
@@ -658,6 +658,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       if (generatedWith.looseStyle) body.looseStyle = true;
       if (generatedWith.coastal) body.coastal = true;
       if (generatedWith.scrollStop) body.scrollStop = true;
+      if (generatedWith.surreal) body.surreal = true;
       const activeHandles = featuredProductHandles.filter(h => h.trim());
       if (activeHandles.length > 0) body.featuredProductHandles = activeHandles;
       const res = await fetch('/api/rooms/reshuffle', {
@@ -900,6 +901,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           twist: scene?.twist || null,
           twistInvented: !!scene?.twist && twistInvented,
           scrollStop: !!scene?.scroll_stop,
+          surreal: scene?.surreal || null,
           products: activeProducts.filter((p) => selectedIds.has(p.id)),
           ...extra,
         }),
@@ -3897,7 +3899,7 @@ function PinLogModal({ onClose }) {
                       <td className="py-1 pr-3"><a href={r.pinUrl} target="_blank" rel="noreferrer" className="text-stone-800 hover:underline">{r.title || '(untitled)'}</a>{r.source !== 'app' && <span className="ml-1 text-stone-400">· Pinterest</span>}</td>
                       <td className="py-1 pr-3 text-stone-500">{r.pattern}</td>
                       <td className="py-1 pr-3 text-stone-500">{r.style}</td>
-                      <td className="py-1 pr-3 text-stone-500">{r.scrollStop === 'yes' ? '⚡' : ''}</td>
+                      <td className="py-1 pr-3 text-stone-500" title={r.surreal || undefined}>{r.scrollStop === 'yes' ? '⚡' : ''}{r.surreal ? '🪐' : ''}</td>
                       <td className="py-1 pr-3 text-right tabular-nums">{r.impressions}</td>
                       <td className="py-1 pr-3 text-right tabular-nums">{r.saves}</td>
                       <td className="py-1 text-right tabular-nums">{r.clicks}</td>
@@ -4097,6 +4099,244 @@ function StoryVideoModal({ onClose }) {
               </div>
             )}
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Info tip: the ⓘ next to each mode, explaining how it works on hover/tap ──
+
+function InfoTip({ title, children }) {
+  const [open, setOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
+  const ref = useRef(null);
+
+  function show() {
+    const r = ref.current?.getBoundingClientRect();
+    setAlignRight(!!r && r.left + 300 > window.innerWidth - 16); // flip near the right edge
+    setOpen(true);
+  }
+
+  return (
+    <span ref={ref} className="relative inline-flex" onMouseEnter={show} onMouseLeave={() => setOpen(false)}>
+      <button
+        type="button"
+        onFocus={show}
+        onBlur={() => setOpen(false)}
+        // Inside a <label> a click would also toggle the checkbox
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); open ? setOpen(false) : show(); }}
+        className="w-3.5 h-3.5 rounded-full border border-stone-300 text-[9px] leading-none font-semibold text-stone-400 hover:text-stone-700 hover:border-stone-500 flex items-center justify-center"
+        aria-label={`How ${title} works`}
+      >
+        i
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          className={`absolute top-full mt-2 z-40 w-72 whitespace-normal text-left rounded-xl border border-stone-200 bg-white shadow-lg p-3 text-[11px] leading-relaxed text-stone-600 font-normal normal-case tracking-normal ${alignRight ? 'right-0' : '-left-2'}`}
+        >
+          <span className="block text-xs font-semibold text-stone-900 mb-1">{title}</span>
+          {children}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const TipLine = ({ children }) => <span className="block mt-1 pl-2.5 -indent-2.5">· {children}</span>;
+
+// ─── Surreal sets (☰ → Surreal Sets) ─────────────────────────────────────────
+
+const EMPTY_SET = { name: '', styles: [], setting: '', placement: '', life: '', lighting: '', color_grade: '', camera: '', materials: '' };
+
+function SurrealSetsModal({ onClose }) {
+  const [lib, setLib] = useState(null); // { sets, fields, styles }
+  const [error, setError] = useState(null);
+  const [draft, setDraft] = useState(null); // the set being written or edited, null when the form is closed
+  const [editing, setEditing] = useState(null); // name of the set being edited, so a rename replaces it
+  const [photo, setPhoto] = useState(null); // { dataUrl, base64 }
+  const [reading, setReading] = useState(false);
+  const [open, setOpen] = useState(null); // name of the expanded set in the list
+
+  async function call(body) {
+    setError(null);
+    try {
+      const res = body
+        ? await fetch('/api/surreal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        : await fetch('/api/surreal');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Request failed');
+      if (data.sets) setLib((l) => ({ ...l, ...data }));
+      return data;
+    } catch (err) {
+      setError(err.message);
+      return null;
+    }
+  }
+
+  useEffect(() => { call(); }, []);
+
+  function pickPhoto(file) {
+    if (!file?.type?.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const dataUrl = await resizeImageDataUrl(e.target.result);
+      if (!dataUrl) { setError(`This browser can't read ${file.name}. Save it as a JPEG or PNG and try again.`); return; }
+      setPhoto({ dataUrl, base64: dataUrl.split(',')[1] });
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function readPhoto() {
+    setReading(true);
+    const data = await call({ action: 'fromPhoto', imageBase64: photo.base64, mediaType: 'image/jpeg' });
+    if (data) { setDraft(data.set); setEditing(null); }
+    setReading(false);
+  }
+
+  async function save() {
+    if (editing && editing !== draft.name) await call({ action: 'delete', name: editing });
+    const data = await call({ action: 'save', set: draft });
+    if (data) { setDraft(null); setEditing(null); setPhoto(null); }
+  }
+
+  const toggleStyle = (st) => setDraft((d) => ({ ...d, styles: d.styles.includes(st) ? d.styles.filter((x) => x !== st) : [...d.styles, st] }));
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+        <div className="px-5 pt-5 pb-3 border-b border-stone-100 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-stone-900">Surreal Sets</h2>
+            <p className="text-xs text-stone-500 mt-0.5">Surreal but liveable homes for 🪐 Surreal mode, each shaped by one natural feature: each card furnishes one of these with its products instead of a sheet room. Sets from kept images come up more often; no style tags means any style. Stored in prompts/surreal-sets.md.</p>
+          </div>
+          <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
+        </div>
+        <div className="overflow-y-auto px-5 py-4 flex-1 flex flex-col gap-5">
+          {error && <p className="text-sm text-red-600">{error}</p>}
+
+          {/* From a photo, or by hand */}
+          {!draft && (
+            <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3 flex flex-col gap-2">
+              <p className="text-xs font-medium text-stone-700">Add from a photo</p>
+              <p className="text-[11px] text-stone-500">Drop in a surreal image you love. Claude writes it up as a liveable home (not its furniture, which becomes your products), with lived-in details, for you to edit before saving.</p>
+              <div className="flex items-center gap-3">
+                {photo && <img src={photo.dataUrl} alt="" className="w-20 h-20 object-cover rounded-lg border border-stone-200" />}
+                <label className="text-xs font-medium px-3 py-1.5 rounded-lg bg-white border border-stone-200 text-stone-600 hover:bg-stone-50 cursor-pointer">
+                  {photo ? 'Change photo' : 'Choose photo'}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => pickPhoto(e.target.files?.[0])} />
+                </label>
+                {photo && (
+                  <button
+                    onClick={readPhoto}
+                    disabled={reading}
+                    className="text-xs font-medium px-3 py-1.5 rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-50"
+                  >
+                    {reading ? 'Reading…' : 'Write up this set'}
+                  </button>
+                )}
+                <span className="flex-1" />
+                <button
+                  onClick={() => { setDraft({ ...EMPTY_SET }); setEditing(null); }}
+                  className="text-xs text-stone-500 hover:text-stone-800"
+                >
+                  or write one
+                </button>
+              </div>
+            </div>
+          )}
+
+          {draft && (
+            <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3 flex flex-col gap-2">
+              <div className="flex items-center gap-3">
+                {photo && <img src={photo.dataUrl} alt="" className="w-14 h-14 object-cover rounded-lg border border-stone-200" />}
+                <input
+                  value={draft.name}
+                  onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                  placeholder="Set name, e.g. Chalk cliff villa"
+                  className="flex-1 text-sm font-medium text-stone-800 border border-stone-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300"
+                />
+              </div>
+              {(lib?.fields || []).map((f) => (
+                <label key={f.key} className="flex flex-col gap-0.5">
+                  <span className="text-[10px] font-medium text-stone-500 uppercase tracking-wide">{f.label}</span>
+                  <textarea
+                    value={draft[f.key] || ''}
+                    onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+                    rows={f.key === 'setting' ? 3 : f.key === 'materials' ? 1 : 2}
+                    className="text-xs text-stone-800 border border-stone-200 rounded-md px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-violet-300"
+                  />
+                </label>
+              ))}
+              <div className="flex flex-wrap gap-1">
+                {(lib?.styles || []).map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => toggleStyle(st)}
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full border ${draft.styles.includes(st) ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-stone-200 text-stone-500 hover:border-stone-400'}`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-end gap-2 mt-1">
+                <button onClick={() => { setDraft(null); setEditing(null); }} className="text-xs text-stone-500 hover:text-stone-800 px-2">Cancel</button>
+                <button
+                  onClick={save}
+                  disabled={!draft.name.trim() || !draft.setting.trim()}
+                  className="text-xs font-medium px-3 py-1.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-40"
+                >
+                  {editing ? 'Save changes' : 'Add set'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Library */}
+          {!lib && !error && <p className="text-sm text-stone-400">Loading…</p>}
+          {lib && (
+            <div>
+              <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">Sets <span className="font-normal normal-case text-stone-400">· {lib.sets.length}</span></p>
+              <div className="divide-y divide-stone-100">
+                {lib.sets.map((set) => (
+                  <div key={set.name} className="py-2">
+                    <div className="flex items-start gap-3">
+                      <button onClick={() => setOpen(open === set.name ? null : set.name)} className="flex-1 min-w-0 text-left">
+                        <p className="text-sm font-medium text-stone-800">{set.name}</p>
+                        <p className={`text-xs text-stone-500 mt-0.5 ${open === set.name ? '' : 'line-clamp-2'}`}>{set.setting}</p>
+                        {set.styles.length > 0 && <p className="text-[11px] text-stone-400 mt-0.5">{set.styles.join(', ')}</p>}
+                      </button>
+                      <button
+                        onClick={() => { setDraft({ ...EMPTY_SET, ...set }); setEditing(set.name); setPhoto(null); }}
+                        className="shrink-0 text-xs text-stone-400 hover:text-stone-800"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => call({ action: 'delete', name: set.name })}
+                        className="shrink-0 text-xs text-stone-400 hover:text-red-600"
+                        title="Delete this set"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                    {open === set.name && (
+                      <dl className="mt-2 grid grid-cols-[90px_1fr] gap-x-3 gap-y-1 text-[11px]">
+                        {lib.fields.filter((f) => f.key !== 'setting' && set[f.key]).map((f) => (
+                          <Fragment key={f.key}>
+                            <dt className="text-stone-400">{f.label}</dt>
+                            <dd className="text-stone-600">{set[f.key]}</dd>
+                          </Fragment>
+                        ))}
+                      </dl>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -5144,6 +5384,7 @@ export default function Page() {
     looseStyle: '', // '1' = slots can use other styles' products (see buildRooms)
     coastal: '', // '1' = Coastal mode: every room blends Coastal with its own style
     scrollStop: '', // '1' = Scroll stopper mode: dramatic light, rich grade, feed-first camera (lib/scrollStop.js)
+    surreal: '', // '1' = Surreal mode: the products in a fantasy set instead of a room (lib/surreal.js)
     featuredProducts: [null, null, null],
   });
 
@@ -5184,6 +5425,7 @@ export default function Page() {
   const [coverage, setCoverage] = useState(null); // { open, loading, error, data }
   const [imageRulesOpen, setImageRulesOpen] = useState(false);
   const [twistsOpen, setTwistsOpen] = useState(false);
+  const [surrealOpen, setSurrealOpen] = useState(false);
   const [storyVideoOpen, setStoryVideoOpen] = useState(false);
   const [pinAnalyticsOpen, setPinAnalyticsOpen] = useState(false);
   const [pinHistoryOpen, setPinHistoryOpen] = useState(false); // ☰ → Pin Log (pinLogOpen is the debug panel)
@@ -5478,11 +5720,11 @@ export default function Page() {
   }
 
   function clearFilters() {
-    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, looseStyle: '', coastal: '', scrollStop: '', featuredProducts: [null, null, null] });
+    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, looseStyle: '', coastal: '', scrollStop: '', surreal: '', featuredProducts: [null, null, null] });
   }
 
   const hasActiveFilters =
-    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.looseStyle || filters.coastal || filters.scrollStop || filters.featuredProducts.some(p => p)) ||
+    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.looseStyle || filters.coastal || filters.scrollStop || filters.surreal || filters.featuredProducts.some(p => p)) ||
     filters.productCount !== 3;
 
   async function loadSuggestions(refresh = false) {
@@ -5574,7 +5816,7 @@ export default function Page() {
     const nonEmptyHandles = source.featuredProducts.filter(p => p).map(p => p.handle);
     if (nonEmptyHandles.length > 0) activeFilters.featuredProducts = nonEmptyHandles;
     if (mode !== 'standard') activeFilters.mode = mode;
-    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle, coastal: !!activeFilters.coastal, scrollStop: !!activeFilters.scrollStop });
+    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle, coastal: !!activeFilters.coastal, scrollStop: !!activeFilters.scrollStop, surreal: !!activeFilters.surreal });
 
     try {
       const res = await fetch('/api/rooms', {
@@ -5628,6 +5870,11 @@ export default function Page() {
             ) : null}
             {mode === 'pinterest' ? 'Pinterest Mode' : mode === 'fantasy' ? 'Fantasy Mode' : 'Standard Mode'}
           </button>
+          <InfoTip title="Modes (click the button to switch)">
+            <TipLine><b className="font-medium text-stone-800">Standard:</b> the normal run; rooms can be published to the Shopify store.</TipLine>
+            <TipLine><b className="font-medium text-stone-800">Fantasy:</b> scenes come only from sheet rows tagged &ldquo;Fantasy&rdquo; in column K (styles). For fantasy sets that don&rsquo;t need the sheet, use 🪐 Surreal in the filters.</TipLine>
+            <TipLine><b className="font-medium text-stone-800">Pinterest:</b> Shopify publishing is off; Create Image offers 2:3, 4:5, and 9:16, and pins can be saved locally, saved for later, or posted.</TipLine>
+          </InfoTip>
 
           {/* Hamburger menu */}
           <div className="relative">
@@ -5934,6 +6181,15 @@ export default function Page() {
                   >
                     <span className="text-sm font-medium text-stone-700">Signature Details</span>
                     <span className="text-[10px] text-stone-400">The surprise in each room</span>
+                  </button>
+
+                  {/* Surreal sets row */}
+                  <button
+                    onClick={() => { setSurrealOpen(true); setMenuOpen(false); }}
+                    className="flex items-center justify-between w-full px-4 py-3 hover:bg-stone-50 transition-colors text-left border-t border-stone-100"
+                  >
+                    <span className="text-sm font-medium text-stone-700">Surreal Sets</span>
+                    <span className="text-[10px] text-stone-400">Surreal homes for 🪐 mode</span>
                   </button>
 
                   {/* Scenes sheet row (published, read-only view of the scene library) */}
@@ -6455,7 +6711,6 @@ export default function Page() {
 
           <label
             className="flex items-center gap-1.5 ml-2 pl-3 border-l border-stone-200 text-xs text-stone-600 cursor-pointer whitespace-nowrap"
-            title="Products can come from other design styles: they fill slots the style has nothing for, and follow the in-style options on each product's arrows"
           >
             <input
               type="checkbox"
@@ -6464,11 +6719,15 @@ export default function Page() {
               className="rounded border-stone-300"
             />
             Any style products
+            <InfoTip title="Any style products">
+              <TipLine>Product slots your style has nothing for are filled with products from other design styles.</TipLine>
+              <TipLine>Each product&rsquo;s ‹ › arrows list the in-style options first, then up to 15 from other styles, marked with their styles.</TipLine>
+              <TipLine>Decor slots still use in-style products when there are any.</TipLine>
+            </InfoTip>
           </label>
 
           <label
             className="flex items-center gap-1.5 ml-2 pl-3 border-l border-stone-200 text-xs text-stone-600 cursor-pointer whitespace-nowrap"
-            title="Every room blends Coastal with its style (Coastal Traditional, Coastal Brutalist…): products, decor, and scenes can come from either style, and the arrows offer both"
           >
             <input
               type="checkbox"
@@ -6477,11 +6736,15 @@ export default function Page() {
               className="rounded border-stone-300"
             />
             🌊 Coastal mode
+            <InfoTip title="🌊 Coastal mode">
+              <TipLine>Every room blends Coastal with its own style, e.g. Coastal Traditional.</TipLine>
+              <TipLine>Products, decor, and scenes can come from either style, and the arrows offer both. Scenes tagged with both styles are favored.</TipLine>
+              <TipLine>Adds coastal daylight, natural fibers, bleached wood, and a muted sea palette, with no nautical props.</TipLine>
+            </InfoTip>
           </label>
 
           <label
             className="flex items-center gap-1.5 ml-2 pl-3 border-l border-stone-200 text-xs text-stone-600 cursor-pointer whitespace-nowrap"
-            title="Rooms built to stop the scroll on Pinterest: lamp-lit or raking light, deep shadows, one bold color or object, a tighter vertical crop, and a bolder signature detail. Your Lighting and Camera filters still win."
           >
             <input
               type="checkbox"
@@ -6490,6 +6753,31 @@ export default function Page() {
               className="rounded border-stone-300"
             />
             ⚡ Scroll stopper
+            <InfoTip title="⚡ Scroll stopper">
+              <TipLine>Built for Pinterest, where calm, evenly lit rooms got almost no impressions.</TipLine>
+              <TipLine>Swaps in dramatic light (blue hour, raking sun, lamp-lit evening, or one moody window), a rich editorial grade with one bold color, and a vertical crop made for the feed.</TipLine>
+              <TipLine>The signature detail comes from the bolder sections only: architecture, color and surface, unexpected objects.</TipLine>
+              <TipLine>Your Lighting and Camera filters still win. Pins are marked ⚡ in the Pin Log so you can compare results.</TipLine>
+            </InfoTip>
+          </label>
+
+          <label
+            className="flex items-center gap-1.5 ml-2 pl-3 border-l border-stone-200 text-xs text-stone-600 cursor-pointer whitespace-nowrap"
+          >
+            <input
+              type="checkbox"
+              checked={!!filters.surreal}
+              onChange={(e) => setFilter('surreal', e.target.checked ? '1' : '')}
+              className="rounded border-stone-300"
+            />
+            🪐 Surreal
+            <InfoTip title="🪐 Surreal">
+              <TipLine>Puts the products in a surreal but liveable home shaped by one natural feature: a villa carved from a chalk cliff, a living room ending at a canyon lily pond, a courtyard half-buried in a dune.</TipLine>
+              <TipLine>Indoors and outdoors blend, with small traces of life (a newspaper open on the crossword, sandals by the door).</TipLine>
+              <TipLine>Sets come from ☰ → Surreal Sets, where you can add your own from a photo. No two rooms in a run share a set, and sets you keep come up more often.</TipLine>
+              <TipLine>No decor products, filler decor, or signature detail: the set is the surprise.</TipLine>
+              <TipLine>Takes over from Scroll stopper. Best with 1 or 2 products. Pins are marked 🪐 in the Pin Log.</TipLine>
+            </InfoTip>
           </label>
 
           {hasActiveFilters && (
@@ -6622,6 +6910,7 @@ export default function Page() {
 
       {imageRulesOpen && <ImageRulesModal onClose={() => setImageRulesOpen(false)} />}
       {twistsOpen && <TwistsModal onClose={() => setTwistsOpen(false)} />}
+      {surrealOpen && <SurrealSetsModal onClose={() => setSurrealOpen(false)} />}
       {storyVideoOpen && <StoryVideoModal onClose={() => setStoryVideoOpen(false)} />}
       {pinAnalyticsOpen && <PinAnalyticsModal onClose={() => setPinAnalyticsOpen(false)} />}
       {pinHistoryOpen && <PinLogModal onClose={() => setPinHistoryOpen(false)} />}
