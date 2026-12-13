@@ -3569,6 +3569,227 @@ const STORY_FADE = 0.6;
 const storyLength = (count, seconds) => count * seconds - Math.max(0, count - 1) * STORY_FADE;
 
 /** Pick past renders, stitch them into one Story video (POST /api/stories/video), download or post it. */
+/** ☰ → Pin Analytics: every pin on the account with its 90 day and lifetime metrics (lib/pinAnalytics.js). */
+const PA_COLUMNS = [
+  { key: 'thumb', label: '', sort: null },
+  { key: 'title', label: 'Pin', sort: (r) => (r.title || r.description).toLowerCase() },
+  { key: 'linkPath', label: 'Link path', sort: (r) => r.linkPath },
+  { key: 'board', label: 'Board', sort: (r) => r.board },
+  { key: 'created', label: 'Created', sort: (r) => r.created },
+  { key: 'ageDays', label: 'Age', sort: (r) => r.ageDays },
+  { key: 'type', label: 'Type', sort: (r) => r.type },
+  { key: 'product', label: 'Product', sort: (r) => r.product },
+  { key: 'saved', label: 'Saved', sort: (r) => r.saved },
+  { key: 'aiDisclosure', label: 'AI', sort: (r) => r.aiDisclosure },
+  { key: 'app', label: 'App', sort: (r) => r.app },
+  { key: 'i90', label: '90d impr.', sort: (r) => r.m90?.impression, num: true },
+  { key: 'c90', label: '90d pin clicks', sort: (r) => r.m90?.pin_click, num: true },
+  { key: 'o90', label: '90d outbound', sort: (r) => r.m90?.outbound_click, num: true },
+  { key: 's90', label: '90d saves', sort: (r) => r.m90?.save, num: true },
+  { key: 'iL', label: 'Life impr.', sort: (r) => r.life?.impression, num: true },
+  { key: 'cL', label: 'Life pin clicks', sort: (r) => r.life?.pin_click, num: true },
+  { key: 'oL', label: 'Life outbound', sort: (r) => r.life?.outbound_click, num: true },
+  { key: 'tooNew', label: 'Too new', sort: (r) => r.tooNew },
+];
+
+function PinAnalyticsModal({ onClose }) {
+  const [cache, setCache] = useState(undefined); // undefined loading, null never pulled
+  const [status, setStatus] = useState(null); // { running, progress, error }
+  const [error, setError] = useState(null);
+  const [sort, setSort] = useState({ key: 'created', dir: -1 });
+  const [f, setF] = useState({ zero90: false, board: '', product: '', origin: '', app: '', from: '', to: '' });
+
+  const load = useCallback(async () => {
+    try {
+      const d = await (await fetch('/api/pinterest/analytics')).json();
+      setCache(d.cache);
+      setStatus(d.status);
+    } catch (err) {
+      setError(err.message);
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  // Poll while a pull runs, then reload the cache
+  useEffect(() => {
+    if (!status?.running) return;
+    const t = setInterval(async () => {
+      const d = await (await fetch('/api/pinterest/analytics?status=1')).json().catch(() => null);
+      if (!d) return;
+      setStatus(d.status);
+      if (!d.status.running) load();
+    }, 1500);
+    return () => clearInterval(t);
+  }, [status?.running, load]);
+
+  async function refresh() {
+    setError(null);
+    const d = await (await fetch('/api/pinterest/analytics', { method: 'POST' })).json();
+    setStatus(d.status);
+  }
+
+  const rows = cache?.rows ?? [];
+  const boards = [...new Set(rows.map((r) => r.board).filter(Boolean))].sort();
+  const shown = rows.filter((r) =>
+    (!f.zero90 || r.m90?.impression === 0) &&
+    (!f.board || r.board === f.board) &&
+    (!f.product || r.product === (f.product === 'yes')) &&
+    (!f.origin || r.saved === (f.origin === 'saved')) &&
+    (!f.app || r.app === (f.app === 'yes')) &&
+    (!f.from || r.created.slice(0, 10) >= f.from) &&
+    (!f.to || r.created.slice(0, 10) <= f.to));
+  const col = PA_COLUMNS.find((c) => c.key === sort.key);
+  const sorted = [...shown].sort((a, b) => {
+    const x = col.sort(a), y = col.sort(b);
+    if (x == null && y == null) return 0;
+    if (x == null) return 1; // blanks (no data) last either way
+    if (y == null) return -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+  });
+
+  // Summary: zero impressions out of pins that have metrics; null metrics are "no data"
+  const stat = (list) => {
+    const has90 = list.filter((r) => r.m90);
+    const hasLife = list.filter((r) => r.life);
+    const z90 = has90.filter((r) => r.m90.impression === 0).length;
+    const zL = hasLife.filter((r) => r.life.impression === 0).length;
+    const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '–');
+    return { total: list.length, z90, z90p: pct(z90, has90.length), zL, zLp: pct(zL, hasLife.length), noData: list.length - has90.length };
+  };
+  const groups = [
+    ['All pins', rows],
+    ['Product pins', rows.filter((r) => r.product)],
+    ['Not product', rows.filter((r) => !r.product)],
+    ['Created', rows.filter((r) => !r.saved)],
+    ['Saved (repins)', rows.filter((r) => r.saved)],
+  ];
+
+  const num = (v) => (v == null ? '' : v.toLocaleString());
+  const cell = (r, key) => {
+    switch (key) {
+      case 'thumb': return r.thumbnail ? <img src={r.thumbnail} alt="" className="w-10 h-10 object-cover rounded" loading="lazy" /> : null;
+      case 'title': return (
+        <div className="max-w-xs">
+          <a href={r.pinUrl} target="_blank" rel="noreferrer" className="text-stone-800 hover:underline line-clamp-1">{r.title || '(untitled)'}</a>
+          <p className="text-stone-400 line-clamp-1" title={r.description}>{r.description}</p>
+        </div>
+      );
+      case 'linkPath': return r.link ? <a href={r.link} target="_blank" rel="noreferrer" className="hover:underline break-all" title={r.link}>{r.linkPath || r.link}</a> : '';
+      case 'created': return r.created.slice(0, 10);
+      case 'product': case 'saved': case 'app': case 'tooNew': return r[key] ? '✓' : '';
+      case 'i90': return num(r.m90?.impression);
+      case 'c90': return num(r.m90?.pin_click);
+      case 'o90': return num(r.m90?.outbound_click);
+      case 's90': return num(r.m90?.save);
+      case 'iL': return num(r.life?.impression);
+      case 'cL': return num(r.life?.pin_click);
+      case 'oL': return num(r.life?.outbound_click);
+      default: return r[key] ?? '';
+    }
+  };
+  const sel = 'text-xs border border-stone-200 rounded-lg px-2 py-1 bg-white';
+  const btn = 'text-xs px-3 py-1.5 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-50 disabled:opacity-50';
+  const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-[96rem] max-h-[92vh] flex flex-col">
+        <div className="px-5 pt-5 pb-3 border-b border-stone-100 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-stone-900">Pin Analytics</h2>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Every pin on the account with its 90 day and lifetime numbers from Pinterest (read only). Blank means Pinterest has no data for that pin, not zero.
+              {cache && <> Pulled {new Date(cache.fetched_at).toLocaleString()} · {cache.pinCount} pins.</>}
+            </p>
+          </div>
+          <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
+        </div>
+
+        <div className="px-5 py-3 border-b border-stone-100 flex flex-wrap items-center gap-2">
+          <button onClick={refresh} disabled={status?.running} className={btn}>
+            {status?.running ? `${status.progress?.stage ?? 'Working'}… ${status.progress?.pins ? `${status.progress.pins} pins` : ''}` : '↻ Refresh from Pinterest'}
+          </button>
+          <a href="/api/pinterest/analytics?format=csv" className={`${btn} ${cache ? '' : 'pointer-events-none opacity-50'}`}>Export CSV</a>
+          <span className="w-px h-5 bg-stone-200 mx-1" />
+          <label className="flex items-center gap-1.5 text-xs text-stone-600 cursor-pointer">
+            <input type="checkbox" checked={f.zero90} onChange={(e) => set('zero90', e.target.checked)} className="rounded border-stone-300" />
+            Zero 90d impressions
+          </label>
+          <select value={f.board} onChange={(e) => set('board', e.target.value)} className={sel}>
+            <option value="">All boards</option>
+            {boards.map((b) => <option key={b}>{b}</option>)}
+          </select>
+          <select value={f.product} onChange={(e) => set('product', e.target.value)} className={sel}>
+            <option value="">Product + not</option><option value="yes">Product pins</option><option value="no">Not product</option>
+          </select>
+          <select value={f.origin} onChange={(e) => set('origin', e.target.value)} className={sel}>
+            <option value="">Saved + created</option><option value="created">Created</option><option value="saved">Saved (repins)</option>
+          </select>
+          <select value={f.app} onChange={(e) => set('app', e.target.value)} className={sel}>
+            <option value="">Any poster</option><option value="yes">Posted by this app</option><option value="no">Not from the app</option>
+          </select>
+          <input type="date" value={f.from} onChange={(e) => set('from', e.target.value)} className={sel} title="Created from" />
+          <span className="text-xs text-stone-400">to</span>
+          <input type="date" value={f.to} onChange={(e) => set('to', e.target.value)} className={sel} title="Created to" />
+          <span className="text-xs text-stone-400 ml-auto">{cache ? `${sorted.length} of ${rows.length}` : ''}</span>
+        </div>
+        {(error || status?.error || status?.progress?.note) && (
+          <p className={`px-5 pt-2 text-xs ${error || status?.error ? 'text-red-600' : 'text-amber-700'}`}>{error || status?.error || status?.progress?.note}</p>
+        )}
+
+        {cache && (
+          <div className="px-5 pt-3 grid grid-cols-2 md:grid-cols-5 gap-2">
+            {groups.map(([label, list]) => {
+              const st = stat(list);
+              return (
+                <div key={label} className="rounded-lg border border-stone-200 px-3 py-2">
+                  <p className="text-[11px] text-stone-500">{label}</p>
+                  <p className="text-lg font-semibold text-stone-900 tabular-nums">{st.total}</p>
+                  <p className="text-[11px] text-stone-600 tabular-nums">0 impr. 90d: {st.z90} ({st.z90p})</p>
+                  <p className="text-[11px] text-stone-600 tabular-nums">0 impr. lifetime: {st.zL} ({st.zLp})</p>
+                  {st.noData > 0 && <p className="text-[11px] text-stone-400 tabular-nums">{st.noData} with no data</p>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex-1 min-h-0 overflow-auto px-5 py-3">
+          {cache === undefined && <p className="text-sm text-stone-400">Loading…</p>}
+          {cache === null && !status?.running && <p className="text-sm text-stone-500">Nothing pulled yet. Click Refresh from Pinterest.</p>}
+          {cache && (
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-white">
+                <tr className="text-left text-stone-400">
+                  {PA_COLUMNS.map((c) => (
+                    <th key={c.key} className={`py-1 pr-3 font-medium whitespace-nowrap ${c.num ? 'text-right' : ''}`}>
+                      {c.sort ? (
+                        <button onClick={() => setSort((s) => ({ key: c.key, dir: s.key === c.key ? -s.dir : c.num ? -1 : 1 }))} className="hover:text-stone-700">
+                          {c.label}{sort.key === c.key ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
+                        </button>
+                      ) : c.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map((r) => (
+                  <tr key={r.id} className="border-t border-stone-100 align-top">
+                    {PA_COLUMNS.map((c) => (
+                      <td key={c.key} className={`py-1 pr-3 ${c.num ? 'text-right tabular-nums' : 'text-stone-600'}`}>{cell(r, c.key)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** ☰ → Pin Log: every pin by board and date with what was posted, for pasting into a sheet or a chat. */
 function PinLogModal({ onClose }) {
   const [data, setData] = useState(null); // { rows, warning }
@@ -4964,6 +5185,7 @@ export default function Page() {
   const [imageRulesOpen, setImageRulesOpen] = useState(false);
   const [twistsOpen, setTwistsOpen] = useState(false);
   const [storyVideoOpen, setStoryVideoOpen] = useState(false);
+  const [pinAnalyticsOpen, setPinAnalyticsOpen] = useState(false);
   const [pinHistoryOpen, setPinHistoryOpen] = useState(false); // ☰ → Pin Log (pinLogOpen is the debug panel)
   const [savedPins, setSavedPins] = useState([]);
   const [savedPinDraft, setSavedPinDraft] = useState(null); // draft open in the review modal, has .id
@@ -5676,6 +5898,15 @@ export default function Page() {
                   >
                     <span className="text-sm font-medium text-stone-700">Image Rules</span>
                     <span className="text-[10px] text-stone-400">Learned from rejects</span>
+                  </button>
+
+                  {/* Pin analytics row */}
+                  <button
+                    onClick={() => { setPinAnalyticsOpen(true); setMenuOpen(false); }}
+                    className="flex items-center justify-between w-full px-4 py-3 hover:bg-stone-50 transition-colors text-left border-t border-stone-100"
+                  >
+                    <span className="text-sm font-medium text-stone-700">Pin Analytics</span>
+                    <span className="text-[10px] text-stone-400">Every pin's numbers</span>
                   </button>
 
                   {/* Pin log row */}
@@ -6392,6 +6623,7 @@ export default function Page() {
       {imageRulesOpen && <ImageRulesModal onClose={() => setImageRulesOpen(false)} />}
       {twistsOpen && <TwistsModal onClose={() => setTwistsOpen(false)} />}
       {storyVideoOpen && <StoryVideoModal onClose={() => setStoryVideoOpen(false)} />}
+      {pinAnalyticsOpen && <PinAnalyticsModal onClose={() => setPinAnalyticsOpen(false)} />}
       {pinHistoryOpen && <PinLogModal onClose={() => setPinHistoryOpen(false)} />}
 
       {/* Scene coverage grid */}

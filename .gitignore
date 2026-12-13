@@ -40,3 +40,5 @@ crops/
 
 # Render recipes and keep/reject ratings (feeds scene and filler weighting)
 render-log.json
+pin-analytics.json
+pin-analytics.partial.json
