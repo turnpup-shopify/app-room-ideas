@@ -1379,6 +1379,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           link: draft.link.trim(),
           boardId: draft.boardId || undefined,
           pattern: draft.pattern || undefined,
+          topics: draft.topics || undefined, // logged only; the API can't set topic tags
           tagProducts: draft.products ?? [],
         }),
       });
@@ -3568,6 +3569,129 @@ const STORY_FADE = 0.6;
 const storyLength = (count, seconds) => count * seconds - Math.max(0, count - 1) * STORY_FADE;
 
 /** Pick past renders, stitch them into one Story video (POST /api/stories/video), download or post it. */
+/** ☰ → Pin Log: every pin by board and date with what was posted, for pasting into a sheet or a chat. */
+function PinLogModal({ onClose }) {
+  const [data, setData] = useState(null); // { rows, warning }
+  const [error, setError] = useState(null);
+  const [all, setAll] = useState(false); // also pins made on Pinterest itself
+  const [copied, setCopied] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState(null);
+
+  const load = useCallback(() => {
+    setData(null);
+    setError(null);
+    fetch(`/api/pinterest/log${all ? '?all=1' : ''}`)
+      .then((r) => r.json())
+      .then((d) => (d.error ? setError(d.error) : setData(d)))
+      .catch((err) => setError(err.message));
+  }, [all]);
+  useEffect(load, [load]);
+
+  async function copyTsv() {
+    try {
+      const text = await (await fetch(`/api/pinterest/log?format=tsv${all ? '&all=1' : ''}`)).text();
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function refreshMetrics() {
+    setRefreshing(true);
+    setRefreshNote(null);
+    try {
+      const r = await (await fetch('/api/pinterest/log', { method: 'POST' })).json();
+      setRefreshNote(r.error && !r.refreshed
+        ? r.error
+        : `Updated ${r.refreshed} pins${r.remaining ? `, ${r.remaining} left (click again${r.error ? ' in an hour, rate limited' : ''})` : ''}`);
+      load();
+    } catch (err) {
+      setRefreshNote(err.message);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  const rows = data?.rows ?? [];
+  const boards = [];
+  for (const r of rows) {
+    const last = boards[boards.length - 1];
+    if (last?.name === r.board) last.rows.push(r);
+    else boards.push({ name: r.board, rows: [r] });
+  }
+  const btn = 'text-xs px-3 py-1.5 rounded-lg border border-stone-200 text-stone-700 hover:bg-stone-50 disabled:opacity-50';
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-stone-900/50" onClick={onClose} />
+      <div className="relative bg-white rounded-2xl shadow-xl w-full max-w-6xl max-h-[90vh] flex flex-col">
+        <div className="px-5 pt-5 pb-3 border-b border-stone-100 flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-stone-900">Pin Log</h2>
+            <p className="text-xs text-stone-500 mt-0.5">Every pin by board and date: the copy, link, pattern, how the render was made, and its latest numbers. No images. Copy it to paste into a spreadsheet or a chat.</p>
+          </div>
+          <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
+        </div>
+
+        <div className="px-5 py-3 border-b border-stone-100 flex flex-wrap items-center gap-2">
+          <button onClick={copyTsv} disabled={!rows.length} className={btn}>{copied ? '✓ Copied' : 'Copy for spreadsheet'}</button>
+          <a href={`/api/pinterest/log?format=csv${all ? '&all=1' : ''}`} className={btn}>Download CSV</a>
+          <button onClick={refreshMetrics} disabled={refreshing} className={btn}>{refreshing ? 'Updating numbers…' : '↻ Update numbers'}</button>
+          <label className="flex items-center gap-1.5 text-xs text-stone-600 ml-2 cursor-pointer">
+            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="rounded border-stone-300" />
+            Include pins made on Pinterest
+          </label>
+          <span className="text-xs text-stone-400 ml-auto">{data ? `${rows.length} pins · ${boards.length} boards` : ''}</span>
+        </div>
+        {(refreshNote || data?.warning) && (
+          <p className="px-5 pt-2 text-xs text-amber-700">{[refreshNote, data?.warning].filter(Boolean).join(' · ')}</p>
+        )}
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          {!data && !error && <p className="text-sm text-stone-400">Loading pins…</p>}
+          {boards.map((b) => (
+            <div key={b.name || '(no board)'} className="mb-5">
+              <h3 className="text-sm font-semibold text-stone-800 mb-1">{b.name || '(no board)'} <span className="font-normal text-stone-400">· {b.rows.length}</span></h3>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-stone-400">
+                    <th className="py-1 pr-3 font-medium whitespace-nowrap">Date</th>
+                    <th className="py-1 pr-3 font-medium">Title</th>
+                    <th className="py-1 pr-3 font-medium">Pattern</th>
+                    <th className="py-1 pr-3 font-medium">Style</th>
+                    <th className="py-1 pr-3 font-medium whitespace-nowrap">⚡</th>
+                    <th className="py-1 pr-3 font-medium text-right">Impr.</th>
+                    <th className="py-1 pr-3 font-medium text-right">Saves</th>
+                    <th className="py-1 font-medium text-right">Clicks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.rows.map((r) => (
+                    <tr key={r.pinId} className="border-t border-stone-100 align-top">
+                      <td className="py-1 pr-3 text-stone-500 whitespace-nowrap">{r.date}</td>
+                      <td className="py-1 pr-3"><a href={r.pinUrl} target="_blank" rel="noreferrer" className="text-stone-800 hover:underline">{r.title || '(untitled)'}</a>{r.source !== 'app' && <span className="ml-1 text-stone-400">· Pinterest</span>}</td>
+                      <td className="py-1 pr-3 text-stone-500">{r.pattern}</td>
+                      <td className="py-1 pr-3 text-stone-500">{r.style}</td>
+                      <td className="py-1 pr-3 text-stone-500">{r.scrollStop === 'yes' ? '⚡' : ''}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{r.impressions}</td>
+                      <td className="py-1 pr-3 text-right tabular-nums">{r.saves}</td>
+                      <td className="py-1 text-right tabular-nums">{r.clicks}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StoryVideoModal({ onClose }) {
   const [all, setAll] = useState(null); // renders from GET /api/stories/video
   const [error, setError] = useState(null);
@@ -4840,6 +4964,7 @@ export default function Page() {
   const [imageRulesOpen, setImageRulesOpen] = useState(false);
   const [twistsOpen, setTwistsOpen] = useState(false);
   const [storyVideoOpen, setStoryVideoOpen] = useState(false);
+  const [pinHistoryOpen, setPinHistoryOpen] = useState(false); // ☰ → Pin Log (pinLogOpen is the debug panel)
   const [savedPins, setSavedPins] = useState([]);
   const [savedPinDraft, setSavedPinDraft] = useState(null); // draft open in the review modal, has .id
   const [savedPinBusy, setSavedPinBusy] = useState(null); // 'posting' | 'saving' | null
@@ -5553,6 +5678,15 @@ export default function Page() {
                     <span className="text-[10px] text-stone-400">Learned from rejects</span>
                   </button>
 
+                  {/* Pin log row */}
+                  <button
+                    onClick={() => { setPinHistoryOpen(true); setMenuOpen(false); }}
+                    className="flex items-center justify-between w-full px-4 py-3 hover:bg-stone-50 transition-colors text-left border-t border-stone-100"
+                  >
+                    <span className="text-sm font-medium text-stone-700">Pin Log</span>
+                    <span className="text-[10px] text-stone-400">By board and date</span>
+                  </button>
+
                   {/* Story video row */}
                   <button
                     onClick={() => { setStoryVideoOpen(true); setMenuOpen(false); }}
@@ -6258,6 +6392,7 @@ export default function Page() {
       {imageRulesOpen && <ImageRulesModal onClose={() => setImageRulesOpen(false)} />}
       {twistsOpen && <TwistsModal onClose={() => setTwistsOpen(false)} />}
       {storyVideoOpen && <StoryVideoModal onClose={() => setStoryVideoOpen(false)} />}
+      {pinHistoryOpen && <PinLogModal onClose={() => setPinHistoryOpen(false)} />}
 
       {/* Scene coverage grid */}
       {coverage?.open && !addSceneOpen && (

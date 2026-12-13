@@ -6,7 +6,7 @@ import { imageHash, findPostedImage, duplicateImageError, recordPostedPin } from
 
 export async function POST(request) {
   try {
-    const { imageUrl, boardId, title, description, altText, link, pattern, tagProducts, style, roomType, scene, products, roomDescription } = await request.json();
+    const { imageUrl, boardId, title, description, altText, link, pattern, topics, tagProducts, style, roomType, scene, products, roomDescription } = await request.json();
 
     if (!imageUrl) return NextResponse.json({ error: 'imageUrl is required' }, { status: 400 });
 
@@ -34,7 +34,10 @@ export async function POST(request) {
       altText: copy.altText || undefined,
     });
 
-    recordPostedPin({ pinId: result.id, pinUrl: result.url, title: copy.title, link: link?.trim() || copy.link, pattern: pattern || copy.pattern, hash, sourceImageUrl: imageUrl });
+    recordPostedPin({
+      pinId: result.id, pinUrl: result.url, title: copy.title, description: copy.description, altText: copy.altText, topics, boardId,
+      link: link?.trim() || copy.link, pattern: pattern || copy.pattern, hash, sourceImageUrl: imageUrl,
+    });
 
     // Tag the room's products (best-effort; the pin already exists)
     const tagging = await tagProductsOnPin(result.id, (tagProducts ?? []).filter((p) => p.tag !== false));

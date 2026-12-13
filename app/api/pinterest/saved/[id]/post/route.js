@@ -21,16 +21,20 @@ export async function POST(request, { params }) {
     const dup = duplicateImageError(findPostedImage({ hash, sourceImageUrl: pin.sourceImageUrl }));
     if (dup) return NextResponse.json({ error: dup, duplicateImage: true }, { status: 409 });
 
+    const description = [pin.body?.trim(), pin.hashtags?.trim()].filter(Boolean).join('\n\n');
     const result = await createPin({
       imageBuffer,
       title: pin.title,
-      description: [pin.body?.trim(), pin.hashtags?.trim()].filter(Boolean).join('\n\n'),
+      description,
       link: pin.link?.trim() || undefined,
       boardId: pin.boardId || undefined,
       altText: pin.altText || undefined,
     });
 
-    recordPostedPin({ pinId: result.id, pinUrl: result.url, title: pin.title, link: pin.link, pattern: pin.pattern, hash, sourceImageUrl: pin.sourceImageUrl });
+    recordPostedPin({
+      pinId: result.id, pinUrl: result.url, title: pin.title, description, altText: pin.altText, topics: pin.topics, boardId: pin.boardId,
+      link: pin.link, pattern: pin.pattern, hash, sourceImageUrl: pin.sourceImageUrl,
+    });
 
     const tagging = await tagProductsOnPin(result.id, (pin.tagProducts ?? []).filter((p) => p.tag !== false));
     console.log('[pinterest] Product tags:', tagging);
