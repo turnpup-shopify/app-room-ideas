@@ -100,6 +100,7 @@ function assemblePromptFromScene(scene, itemList) {
   parts.push(PRODUCT_STAGING_INSTRUCTION);
   if (/\bmirror/i.test(itemList))  parts.push([MIRROR_REALISM_INSTRUCTION, mirrorRoomNote(scene.room_type)].filter(Boolean).join(' '));
   if (scene.materials)                   parts.push(`Materials: ${scene.materials}.`);
+  if (scene.tile_color)                  parts.push(`Tile color: ${scene.tile_color}.`);
   if (scene.lighting)                    parts.push(`Lighting: ${scene.lighting}.`);
   if (scene.camera)                      parts.push(`Camera: ${scene.camera}.`);
   if (scene.color_grade)                 parts.push(`Color grade: ${scene.color_grade}.`);
