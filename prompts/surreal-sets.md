@@ -115,23 +115,23 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 
 ## Fog bank porch
 (styles: Coastal)
-- Setting: A deep shingled porch room on a northern coast, its open sides letting a bank of morning sea fog roll right in across the painted floorboards; the horizon has disappeared and only the nearest dune grass shows through the white.
-- Placement: The hero piece sits in the middle of the porch, the fog drifting softly around it.
+- Setting: A deep shingled porch on a northern coast on a hazy morning; a light sea mist hangs over the dunes beyond the rail and softens the horizon, while the porch itself stays in clear, crisp air.
+- Placement: The hero piece sits on the porch floorboards, sharp and fully visible, with the misty dunes behind it.
 - Lived-in details: A wool blanket over the porch rail, an enamel coffee pot and mug, a pair of rubber boots.
-- Lighting: Diffuse silver morning light through the fog, very soft, with a faint warm lamp left on inside the house behind.
-- Color grade: Silver, oyster gray, and weathered white with one warm note from the lamp; hushed and atmospheric.
-- Camera: Vertical, eye level, a porch post soft in the foreground, the fog fading the background to white.
-- Materials: weathered cedar shingles, painted floorboards, dune grass, sea fog
+- Lighting: Soft overcast morning daylight, natural and even, with real shadows under the furniture; a faint warm lamp left on inside the house behind.
+- Color grade: Silver, oyster gray, and weathered white with one warm note from the lamp; natural contrast, never washed out or hazy up close.
+- Camera: Vertical, eye level, a porch post soft in the foreground; only the far dunes fade into the mist.
+- Materials: weathered cedar shingles, painted floorboards, dune grass, light sea mist far outside only
 
-## Coquina cove house
+## Limestone cove house
 (styles: Coastal)
-- Setting: A house built of honey-colored coquina shell stone, the fossil shells visible in every wall, set into a small sheltered cove; one side of the living room opens onto a sandbar that runs straight up from the turquoise water onto the stone floor.
-- Placement: The hero piece sits where the stone floor meets the sand, facing the cove.
+- Setting: A house built of smooth honey-colored limestone blocks set into a small sheltered cove; one side of the living room is a wide stone opening onto the turquoise water, and the sea stays on that one side only, beyond the opening. The stone floor inside is dry, with just a little sand drifted in at the threshold.
+- Placement: The hero piece sits on the dry stone floor near the opening, with the cove in view beside it.
 - Lived-in details: A canvas tote spilling a towel, a ceramic bowl of limes, a paperback swollen from salt air.
-- Lighting: Golden hour sun low over the water, the coquina glowing warm and textured.
+- Lighting: Golden hour sun low over the water, the limestone glowing warm and textured.
 - Color grade: Honey, warm cream, and clear turquoise; sunny and saturated without going orange.
-- Camera: Vertical, from the sandbar looking back into the room, the wet sand soft in the foreground.
-- Materials: coquina shell stone, limewashed plaster, wet sand, clear turquoise water
+- Camera: Vertical, from inside the room looking across the hero piece toward the opening, dry stone floor in the foreground and the water only through the opening.
+- Materials: honed honey limestone blocks with a smooth natural face (no visible shells or fossils), limewashed plaster, dry sand, clear turquoise water beyond the opening
 
 ## Breaking wave room
 (styles: Coastal)
