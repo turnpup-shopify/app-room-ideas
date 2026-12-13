@@ -73,3 +73,72 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 - Color grade: Glowing turquoise and aqua against warm pale limestone; fresh and saturated.
 - Camera: Vertical, from deeper in the cave looking toward the arch, the rough cave wall soft in the foreground.
 - Materials: rough-hewn limestone, smooth plaster ledges, clear turquoise seawater
+
+## Cloud terrace
+- Setting: A breezy whitewashed loggia high above a sea of soft white clouds, with a few slender plaster arches framing nothing but sky and a pale stone floor running out to a low parapet. A built-in plaster daybed niche is set into the back wall.
+- Placement: The hero piece sits near the open arches with the clouds stretching away behind it.
+- Lived-in details: A linen throw slipping off the daybed, a jug of wildflowers on the parapet, a book left open face down.
+- Lighting: Bright high-altitude morning sun, crisp arch-shaped shadows across the stone, the clouds glowing white below.
+- Color grade: Airy whites, soft sky blue, and warm stone; bright and clean but never washed out, the hero piece holding the deepest tone.
+- Camera: Vertical, eye level from inside the loggia, an arch edge soft in the foreground, clouds filling the lower third.
+- Materials: whitewashed plaster, honed travertine floor, cloud mist
+
+## Tide pool living room
+(styles: Coastal)
+- Setting: A living room at low tide: limewashed walls with wide arched openings stand on a floor of smooth wet sand and flat rock shelves, and clear tide pools with pale anemones and sea glass sit right in the room. Beyond the arches, the sea has pulled far back across glistening flats.
+- Placement: The hero piece sits on a dry, flat rock shelf between two tide pools.
+- Lived-in details: A woven basket of collected shells, a pair of canvas sneakers by a pool, a field guide to seashells left open.
+- Lighting: Soft late-morning sun through a thin marine haze, wet surfaces catching gentle highlights.
+- Color grade: Washed sand, sea-glass green, and soft gray-blue; fresh and quiet, the hero piece the clearest color in frame.
+- Camera: Vertical, low over a tide pool in the near foreground, the arches and the far water behind the hero piece.
+- Materials: limewash, wet rippled sand, smooth dark rock, clear seawater, sea glass
+
+## Scallop shell vault
+(styles: Coastal)
+- Setting: A beach house living room whose ceiling is a single huge ribbed scallop-shell vault in pearly plaster, its ribs fanning down to the floor, the open front of the shell facing a pale beach and the sea.
+- Placement: The hero piece sits under the center of the vault, where the ribs converge behind it.
+- Lived-in details: A beach towel folded on a plaster ledge, a bowl of peaches, a straw sun hat.
+- Lighting: Warm afternoon sun from the open front, light grazing the ribs of the vault in soft graduated bands.
+- Color grade: Pearl, blush, and warm sand with a soft blue sea beyond; luminous and gentle.
+- Camera: Vertical, from the beach side looking in, low enough to show the ribs fanning overhead, sand soft in the foreground.
+- Materials: pearly polished plaster, pale oak floor, fine beach sand
+
+## Sandbar cottage
+(styles: Coastal)
+- Setting: A single whitewashed cottage room standing alone on a sandbar in ankle-deep turquoise water, its wide door and shutters thrown open so the shallow sea surrounds it on every side; inside, the plank floor is dry and sun-bleached.
+- Placement: The hero piece sits just inside the open door, framed by the turquoise water beyond.
+- Lived-in details: Flip-flops left at the threshold, a mason jar of sea lavender, a rolled beach mat leaning in the corner.
+- Lighting: Clear midday tropical sun, bright water light bouncing up onto the ceiling and walls.
+- Color grade: Bright white, saturated turquoise, and bleached wood; crisp and joyful.
+- Camera: Vertical, from inside the room looking out through the open door, the door frame soft in the foreground.
+- Materials: whitewashed board walls, sun-bleached plank floor, clear shallow seawater
+
+## Fog bank porch
+(styles: Coastal)
+- Setting: A deep shingled porch room on a northern coast, its open sides letting a bank of morning sea fog roll right in across the painted floorboards; the horizon has disappeared and only the nearest dune grass shows through the white.
+- Placement: The hero piece sits in the middle of the porch, the fog drifting softly around it.
+- Lived-in details: A wool blanket over the porch rail, an enamel coffee pot and mug, a pair of rubber boots.
+- Lighting: Diffuse silver morning light through the fog, very soft, with a faint warm lamp left on inside the house behind.
+- Color grade: Silver, oyster gray, and weathered white with one warm note from the lamp; hushed and atmospheric.
+- Camera: Vertical, eye level, a porch post soft in the foreground, the fog fading the background to white.
+- Materials: weathered cedar shingles, painted floorboards, dune grass, sea fog
+
+## Coquina cove house
+(styles: Coastal)
+- Setting: A house built of honey-colored coquina shell stone, the fossil shells visible in every wall, set into a small sheltered cove; one side of the living room opens onto a sandbar that runs straight up from the turquoise water onto the stone floor.
+- Placement: The hero piece sits where the stone floor meets the sand, facing the cove.
+- Lived-in details: A canvas tote spilling a towel, a ceramic bowl of limes, a paperback swollen from salt air.
+- Lighting: Golden hour sun low over the water, the coquina glowing warm and textured.
+- Color grade: Honey, warm cream, and clear turquoise; sunny and saturated without going orange.
+- Camera: Vertical, from the sandbar looking back into the room, the wet sand soft in the foreground.
+- Materials: coquina shell stone, limewashed plaster, wet sand, clear turquoise water
+
+## Breaking wave room
+(styles: Coastal)
+- Setting: A white beach house living room whose seaward wall curls overhead in one smooth plaster form shaped like a frozen breaking wave, its open curl framing the real ocean beyond. The floor is pale limestone running out to the beach.
+- Placement: The hero piece sits beneath the curl of the wave wall, the ocean in view through it.
+- Lived-in details: A surfboard leaning against the wall, a bowl of fruit on a plaster ledge, a damp towel over a hook.
+- Lighting: Bright afternoon sun, the curved wall casting a long sweeping shadow across the floor.
+- Color grade: Clean white, deep ocean blue, and warm sand; bold graphic contrast.
+- Camera: Vertical, low and to the side so the curve of the wave wall sweeps over the hero piece, sand soft in the foreground.
+- Materials: smooth white plaster, pale limestone floor, beach sand

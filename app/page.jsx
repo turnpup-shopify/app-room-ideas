@@ -474,7 +474,9 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   const [activeAlts, setActiveAlts] = useState(() => new Map());
   const [selectedIds, setSelectedIds] = useState(() => new Set(room.products.map((p) => p.id)));
   // Filters this card was generated with, so later filter-bar changes don't leak into it
-  const featuredProductHandles = generatedWith.featuredHandles ?? [];
+  // Featured products this card actually has: with more featured than the product count they take
+  // turns across rooms (lib/rules.js), and reshuffle, pin framing, and ad hero follow the card's own
+  const featuredProductHandles = (generatedWith.featuredHandles ?? []).filter((h) => products.some((p) => p.handle === h));
 
   // Derive the currently-displayed product per slot
   const activeProducts = products.map((original, i) => {
