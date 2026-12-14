@@ -114,7 +114,7 @@ function assemblePromptFromScene(scene, itemList) {
   return parts.join('\n\n');
 }
 
-// Mirrors visibleMaterial / productColor in lib/promptBuilder.js.
+// Mirrors visibleMaterial in lib/promptBuilder.js.
 // Seating is described by its upholstery, not its frame ("birch accent chair" was blue velvet)
 const SEATING_TYPE = /chair|sofa|bench|ottoman|stool|settee|loveseat|sectional|headboard|\bbed|chaise|pouf/i;
 const UPHOLSTERY = ['faux leather', 'faux shearling', 'faux sheepskin', 'leather', 'velvet', 'boucle', 'bouclé', 'shearling', 'sherpa', 'sheepskin', 'chenille', 'linen', 'tweed', 'corduroy', 'rattan', 'cane', 'wicker'];
@@ -133,15 +133,9 @@ function visibleMaterial(product, singular) {
   }
   // Lead material word; a modifier alone says nothing ("faux shagreen", "reclaimed elm", "brushed brass"),
   // and skip one the type already has ("faux plant")
-  const words = material.split(/[\s,/&().]+/).filter((w) => /^[a-z-]+$/.test(w) && !MATERIAL_STOPWORDS.has(w));
+  const words = material.split(/[\s,/&().]+/).filter((w) => /^[a-z-]+$/.test(w) && !MATERIAL_STOPWORDS.has(w) && !COLORS.includes(w));
   const lead = MATERIAL_MODIFIERS.has(words[0]) && words[1] ? `${words[0]} ${words[1]}` : words[0] || '';
   return lead && !singular.includes(lead) ? lead : '';
-}
-
-/** First color named in the title (then materials), unless the material already says it. */
-function productColor(product, lead) {
-  const color = COLORS.find((c) => hasWord(product.title || '', c)) || COLORS.find((c) => hasWord(product.materials || '', c));
-  return color && !(lead || '').includes(color) ? color : '';
 }
 
 // ─── Client-side product description helpers ──────────────────────────────────
@@ -158,8 +152,8 @@ function describeProduct(product) {
     .replace(/s$/i, '');
   // What you see first: upholstery for seating (the frame wood is hidden), else the lead material word
   const lead = visibleMaterial(product, singular);
-  const color = productColor(product, lead);
-  let desc = [color, lead, singular].filter(Boolean).join(' ');
+  // No color words: titles name colors the photo doesn't show ("Rust ... Ginger" chair is camel), and the reference photo sets the color
+  let desc = [lead, singular].filter(Boolean).join(' ');
   // Catch-all types say nothing about the object ("table accessory" was a wall clock): add the title
   if (GENERIC_TYPES.has(singular) && product.title) desc += ` called ${product.title}`;
   if (product.dimensions) {
