@@ -75,14 +75,14 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 - Camera: Vertical, from deeper in the cave looking toward the arch, the rough cave wall soft in the foreground.
 - Materials: rough-hewn limestone, smooth plaster ledges, clear turquoise seawater
 
-## Cloud terrace
-- Setting: A breezy whitewashed loggia high above a sea of soft white clouds, with a few slender plaster arches framing nothing but sky and a pale stone floor running out to a low parapet. A built-in plaster daybed niche is set into the back wall.
-- Placement: The hero piece sits near the open arches with the clouds stretching away behind it.
-- Lived-in details: A linen throw slipping off the daybed, a jug of wildflowers on the parapet, a book left open face down.
-- Lighting: Bright high-altitude morning sun, crisp arch-shaped shadows across the stone, the clouds glowing white below.
+## Above the marine layer
+- Setting: A whitewashed house high on a coastal ridge on a morning when the marine layer sits in the bay below it. One wall of the living room is a huge floor-to-ceiling window of slim steel-framed glass, and through it a soft sea of low cloud fills the bay, with the dark tops of headlands rising out of it and clear blue sky above. A built-in plaster daybed niche is set into the back wall, and the travertine floor runs right up to the glass.
+- Placement: The hero piece sits near the big window, the clouds below and the headlands beyond it.
+- Lived-in details: A linen throw slipping off the daybed, a jug of wildflowers on the window ledge, a book left open face down.
+- Lighting: Bright clear morning sun coming in low through the glass, crisp window-mullion shadows across the stone, the cloud layer glowing white below.
 - Color grade: Airy whites, soft sky blue, and warm stone; bright and clean but never washed out, the hero piece holding the deepest tone.
-- Camera: Vertical, eye level from inside the loggia, an arch edge soft in the foreground, clouds filling the lower third.
-- Materials: whitewashed plaster, honed travertine floor, cloud mist
+- Camera: Vertical, eye level from inside the room, the window frame edge soft in the foreground, the cloud layer in the lower half of the view.
+- Materials: whitewashed plaster, honed travertine floor, slim black steel window frames, low cloud far outside only
 
 ## Tide pool living room
 (styles: Coastal)
@@ -104,15 +104,15 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 - Camera: Vertical, from the beach side looking in, low enough to show the ribs fanning overhead, sand soft in the foreground.
 - Materials: pearly polished plaster, pale oak floor, fine beach sand
 
-## Sandbar cottage
+## Ocean window cottage
 (styles: Coastal)
-- Setting: A single whitewashed cottage room standing alone on a sandbar in ankle-deep turquoise water, its wide door and shutters thrown open so the shallow sea surrounds it on every side; inside, the plank floor is dry and sun-bleached.
-- Placement: The hero piece sits just inside the open door, framed by the turquoise water beyond.
-- Lived-in details: Flip-flops left at the threshold, a mason jar of sea lavender, a rolled beach mat leaning in the corner.
-- Lighting: Clear midday tropical sun, bright water light bouncing up onto the ceiling and walls.
-- Color grade: Bright white, saturated turquoise, and bleached wood; crisp and joyful.
-- Camera: Vertical, from inside the room looking out through the open door, the door frame soft in the foreground.
-- Materials: whitewashed board walls, sun-bleached plank floor, clear shallow seawater
+- Setting: A whitewashed board-and-batten beach cottage on a low grassy bluff right above a turquoise sea. The seaward wall of the living room is one huge floor-to-ceiling window with tall glass doors slid fully open onto a narrow deck, so the room looks straight out over the water and a pale sandbar below. Inside, the plank floor is dry and sun-bleached and built-in shelves line the side wall.
+- Placement: The hero piece sits on the plank floor a few steps back from the open glass doors, framed by the sea beyond.
+- Lived-in details: Flip-flops left at the threshold, a mason jar of sea lavender on a shelf, a rolled beach mat leaning in the corner.
+- Lighting: Clear late-morning sun, bright light off the water filling the room softly.
+- Color grade: Bright white, clear turquoise, and bleached wood; crisp and fresh, the hero piece keeping its own color.
+- Camera: Vertical, eye level from inside the room looking out through the window wall, a door frame soft in the foreground.
+- Materials: whitewashed board walls, sun-bleached plank floor, tall white-framed glass doors, clear sea far below the bluff
 
 ## Fog bank porch
 (styles: Coastal)
