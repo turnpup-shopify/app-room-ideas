@@ -503,6 +503,10 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
   const [shotPackOn, setShotPackOn] = useState(false);
   // Render log entry for the current image and its keep/reject rating
   const [renderId, setRenderId] = useState(null);
+  // The last real render and the crops made from it ({ [aspect]: { url, id } }): every crop is cut from
+  // the original, never from another crop, and switching back to a format reuses its crop
+  const [cropBase, setCropBase] = useState(null); // { url, aspect, id }
+  const [cropsMade, setCropsMade] = useState({});
   const [rating, setRating] = useState(null);
   // Reject panel: { reasons: Set, note, proposing, proposal: { rule, when, duplicateOf, note }, saving, saved, error }
   const [rejectPanel, setRejectPanel] = useState(null);
@@ -802,17 +806,28 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       setError: setGenError,
       onImage: (url, sentPrompt, sentProducts) => {
         const logged = showImage(url, aspect);
+        setCropBase({ url, aspect, id: null });
+        setCropsMade({});
+        logged.then((id) => setCropBase((b) => (b?.url === url ? { ...b, id } : b)));
         checkImage({ url, aspect, sentPrompt, sentProducts, logged, redo });
       },
     });
   }
 
   // Put a new image on the card (a render or a crop) and clear everything tied to the old one.
-  // Resolves to the logged render id.
-  function showImage(url, aspect, logExtra) {
+  // Resolves to the logged render id. knownId: an image already logged (the original or an earlier
+  // crop coming back), so it isn't logged again.
+  function showImage(url, aspect, logExtra, knownId) {
     setGeneratedImage(url);
     setImageAspect(aspect);
-    const logged = logRender(url, aspect, logExtra);
+    let logged;
+    if (knownId !== undefined) {
+      setRenderId(knownId);
+      setRating(null);
+      logged = Promise.resolve(knownId);
+    } else {
+      logged = logRender(url, aspect, logExtra);
+    }
     setRejectPanel(null);
     if (aspect === '2:3') prefetchPinCopy(url);
     onImage?.({ url, aspect, name: roomImageName(styleName, combinationName, aspect) });
@@ -826,21 +841,33 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
     return logged;
   }
 
-  // Center-crop the card's image to another format instead of rendering again (2:3 → 9:16 for a Story)
+  // Center-crop the card's image to another format instead of rendering again (2:3 → 9:16 for a Story).
+  // Always cut from the original render, so 1:1, 4:5, and 9:16 each keep as much of it as they can;
+  // the original's own format, or one already cropped, just comes back
   async function cropImage(aspect) {
+    const base = cropBase ?? { url: generatedImage, aspect: imageAspect, id: renderId };
+    if (!cropBase) setCropBase(base);
+    checkSeqRef.current++; // the old image's check no longer applies
+    if (aspect === base.aspect || cropsMade[aspect]) {
+      const back = aspect === base.aspect ? base : cropsMade[aspect];
+      setCheck(null);
+      showImage(back.url, aspect, null, back.id);
+      return;
+    }
     setCropping(aspect);
     setCropError(null);
     try {
       const res = await fetch('/api/crop', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageUrl: generatedImage, aspect }),
+        body: JSON.stringify({ imageUrl: base.url, aspect }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Crop failed');
-      checkSeqRef.current++; // the old image's check no longer applies
       setCheck(null);
-      showImage(data.url, aspect, { croppedFrom: renderId });
+      const logged = showImage(data.url, aspect, { croppedFrom: base.id });
+      setCropsMade((m) => ({ ...m, [aspect]: { url: data.url, id: null } }));
+      logged.then((id) => setCropsMade((m) => (m[aspect]?.url === data.url ? { ...m, [aspect]: { url: data.url, id } } : m)));
     } catch (err) {
       setCropError(err.message);
     } finally {
@@ -2439,10 +2466,16 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
                 key={f.aspect}
                 onClick={() => cropImage(f.aspect)}
                 disabled={!!cropping || generating}
-                title={`Center-crop this image to ${f.label} ${f.aspect}. It replaces the image on this card; the original stays in the render log.`}
+                title={cropBase?.aspect === f.aspect
+                  ? 'Back to the original render'
+                  : `Center-crop the original render to ${f.label} ${f.aspect}. Each crop is cut from the original, never from another crop, and the original stays one click away.`}
                 className="text-xs px-2 py-1 rounded-md border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-50"
               >
-                {cropping === f.aspect ? 'Cropping…' : `${f.label} ${f.aspect}`}
+                {cropping === f.aspect
+                  ? 'Cropping…'
+                  : cropBase?.aspect === f.aspect
+                  ? `Original ${f.label} ${f.aspect}`
+                  : `${f.label} ${f.aspect}${cropsMade[f.aspect] ? ' ✓' : ''}`}
               </button>
             ))}
           </div>
