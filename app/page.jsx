@@ -660,6 +660,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
       if (generatedWith.coastal) body.coastal = true;
       if (generatedWith.scrollStop) body.scrollStop = true;
       if (generatedWith.surreal) body.surreal = true;
+      if (generatedWith.surrealSet) body.surrealSet = generatedWith.surrealSet;
       const activeHandles = featuredProductHandles.filter(h => h.trim());
       if (activeHandles.length > 0) body.featuredProductHandles = activeHandles;
       const res = await fetch('/api/rooms/reshuffle', {
@@ -4164,14 +4165,16 @@ const TipLine = ({ children }) => <span className="block mt-1 pl-2.5 -indent-2.5
 
 const EMPTY_SET = { name: '', styles: [], setting: '', placement: '', life: '', lighting: '', color_grade: '', camera: '', materials: '' };
 
-function SurrealSetsModal({ onClose }) {
-  const [lib, setLib] = useState(null); // { sets, fields, styles }
+function SurrealSetsModal({ onClose, onTrySet }) {
+  const [lib, setLib] = useState(null); // { sets, standings, ideas, fields, styles }
   const [error, setError] = useState(null);
   const [draft, setDraft] = useState(null); // the set being written or edited, null when the form is closed
   const [editing, setEditing] = useState(null); // name of the set being edited, so a rename replaces it
   const [photo, setPhoto] = useState(null); // { dataUrl, base64 }
   const [reading, setReading] = useState(false);
   const [open, setOpen] = useState(null); // name of the expanded set in the list
+  const [ideaId, setIdeaId] = useState(null); // the idea being edited in the form, added on save
+  const [showRetired, setShowRetired] = useState(false);
 
   async function call(body) {
     setError(null);
@@ -4190,6 +4193,29 @@ function SurrealSetsModal({ onClose }) {
   }
 
   useEffect(() => { call(); }, []);
+
+  // While Claude researches the day's ideas, poll for them
+  const researching = !!lib?.ideas?.running;
+  useEffect(() => {
+    if (!researching) return;
+    const t = setInterval(async () => {
+      try {
+        const data = await (await fetch('/api/surreal?ideas=1')).json();
+        if (data.ideas) setLib((l) => ({ ...l, ideas: data.ideas }));
+      } catch {}
+    }, 5000);
+    return () => clearInterval(t);
+  }, [researching]);
+
+  const standings = lib?.standings;
+  const statsFor = (name) => standings?.rows.find((r) => r.name === name);
+  // Adding a set at the cap retires the weakest tested one
+  const retireOnAdd = standings && standings.rows.length >= standings.cap ? standings.weakest : null;
+
+  async function addIdea(idea, set) {
+    const data = await call({ action: 'addIdea', id: idea.id, ...(set && { set }), ...(retireOnAdd && { retire: retireOnAdd }) });
+    if (data) { setDraft(null); setIdeaId(null); }
+  }
 
   function pickPhoto(file) {
     if (!file?.type?.startsWith('image/')) return;
@@ -4210,6 +4236,10 @@ function SurrealSetsModal({ onClose }) {
   }
 
   async function save() {
+    if (ideaId) {
+      const idea = lib.ideas.ideas.find((i) => i.id === ideaId);
+      if (idea) return addIdea(idea, draft);
+    }
     if (editing && editing !== draft.name) await call({ action: 'delete', name: editing });
     const data = await call({ action: 'save', set: draft });
     if (data) { setDraft(null); setEditing(null); setPhoto(null); }
@@ -4225,11 +4255,82 @@ function SurrealSetsModal({ onClose }) {
           <div>
             <h2 className="text-lg font-semibold text-stone-900">Surreal Sets</h2>
             <p className="text-xs text-stone-500 mt-0.5">Surreal but liveable homes for 🪐 Surreal mode, each shaped by one natural feature: each card furnishes one of these with its products instead of a sheet room. Sets from kept images come up more often; no style tags means any style. Stored in prompts/surreal-sets.md.</p>
+            <p className="text-xs text-stone-500 mt-1">Coastal sets: Claude researches 3 new ideas a day. Try one to render an example, Add the good ones (new sets come up 3× as often until they have {standings?.minRenders ?? 6} renders), and at {standings?.cap ?? 12} Coastal sets each addition retires the weakest tested one, scored on keeps, rejects, render checks, and pin saves and clicks.</p>
           </div>
           <button onClick={onClose} className="text-stone-400 hover:text-stone-700" aria-label="Close">✕</button>
         </div>
         <div className="overflow-y-auto px-5 py-4 flex-1 flex flex-col gap-5">
           {error && <p className="text-sm text-red-600">{error}</p>}
+
+          {/* The day's Coastal ideas */}
+          {lib?.ideas && !draft && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3 flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-medium text-stone-700">New Coastal ideas</p>
+                <span className="text-[11px] text-stone-400">
+                  {researching
+                    ? 'Researching…'
+                    : lib.ideas.nextBatchAt > Date.now()
+                    ? `next 3 in ${Math.ceil((lib.ideas.nextBatchAt - Date.now()) / 3600000)}h`
+                    : ''}
+                </span>
+                <span className="flex-1" />
+                <button
+                  onClick={() => call({ action: 'ideas' })}
+                  disabled={researching}
+                  className="text-xs text-stone-500 hover:text-stone-800 disabled:opacity-40"
+                >
+                  Get 3 more now
+                </button>
+              </div>
+              {lib.ideas.error && <p className="text-[11px] text-red-600">Last research failed: {lib.ideas.error}</p>}
+              {lib.ideas.ideas.length === 0 && !researching && <p className="text-[11px] text-stone-400">No ideas waiting.</p>}
+              {lib.ideas.ideas.map((idea) => (
+                <div key={idea.id} className="rounded-lg bg-white border border-stone-200 p-2.5 flex gap-3">
+                  {idea.example?.imageUrl && (
+                    <a href={idea.example.imageUrl} target="_blank" rel="noreferrer" className="shrink-0">
+                      <img src={idea.example.imageUrl} alt="" className="w-20 h-28 object-cover rounded-md border border-stone-200" />
+                    </a>
+                  )}
+                  <div className="flex-1 min-w-0 flex flex-col gap-1">
+                    <p className="text-sm font-medium text-stone-800">{idea.set.name}</p>
+                    {idea.why && <p className="text-[11px] text-sky-800">{idea.why}</p>}
+                    <p className={`text-xs text-stone-500 ${open === idea.id ? '' : 'line-clamp-3'}`}>{idea.set.setting}</p>
+                    {open === idea.id && (
+                      <dl className="grid grid-cols-[90px_1fr] gap-x-3 gap-y-1 text-[11px]">
+                        {(lib.fields || []).filter((f) => f.key !== 'setting' && idea.set[f.key]).map((f) => (
+                          <Fragment key={f.key}>
+                            <dt className="text-stone-400">{f.label}</dt>
+                            <dd className="text-stone-600">{idea.set[f.key]}</dd>
+                          </Fragment>
+                        ))}
+                      </dl>
+                    )}
+                    {idea.example && (
+                      <p className="text-[11px] text-stone-400">
+                        Example {idea.example.rating === 'keep' ? '· 👍 kept' : idea.example.rating === 'reject' ? '· 👎 rejected' : ''}
+                        {idea.example.check ? (idea.example.check.pass ? ' · ✓ check passed' : ' · ✕ check failed') : ''}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
+                      <button onClick={() => onTrySet?.(idea.set.name)} className="text-xs font-medium px-2.5 py-1 rounded-md bg-violet-600 text-white hover:bg-violet-500">
+                        {idea.example ? 'Try again' : 'Try it'}
+                      </button>
+                      <button onClick={() => addIdea(idea)} className="text-xs font-medium px-2.5 py-1 rounded-md bg-stone-900 text-white hover:bg-stone-700">
+                        Add{retireOnAdd ? `, retiring ${retireOnAdd}` : ''}
+                      </button>
+                      <button onClick={() => { setDraft({ ...EMPTY_SET, ...idea.set }); setIdeaId(idea.id); setEditing(null); setPhoto(null); }} className="text-xs text-stone-500 hover:text-stone-800">Edit</button>
+                      <button onClick={() => setOpen(open === idea.id ? null : idea.id)} className="text-xs text-stone-500 hover:text-stone-800">{open === idea.id ? 'Less' : 'Details'}</button>
+                      <button onClick={() => call({ action: 'tossIdea', id: idea.id })} className="text-xs text-stone-400 hover:text-red-600">Toss</button>
+                      {idea.sources?.map((u) => (
+                        <a key={u} href={u} target="_blank" rel="noreferrer" className="text-[11px] text-sky-700 hover:underline truncate max-w-[160px]">{u.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]}</a>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* From a photo, or by hand */}
           {!draft && (
@@ -4296,13 +4397,13 @@ function SurrealSetsModal({ onClose }) {
                 ))}
               </div>
               <div className="flex items-center justify-end gap-2 mt-1">
-                <button onClick={() => { setDraft(null); setEditing(null); }} className="text-xs text-stone-500 hover:text-stone-800 px-2">Cancel</button>
+                <button onClick={() => { setDraft(null); setEditing(null); setIdeaId(null); }} className="text-xs text-stone-500 hover:text-stone-800 px-2">Cancel</button>
                 <button
                   onClick={save}
                   disabled={!draft.name.trim() || !draft.setting.trim()}
                   className="text-xs font-medium px-3 py-1.5 rounded-lg bg-stone-900 text-white hover:bg-stone-700 disabled:opacity-40"
                 >
-                  {editing ? 'Save changes' : 'Add set'}
+                  {editing ? 'Save changes' : ideaId && retireOnAdd ? `Add set, retiring ${retireOnAdd}` : 'Add set'}
                 </button>
               </div>
             </div>
@@ -4312,21 +4413,48 @@ function SurrealSetsModal({ onClose }) {
           {!lib && !error && <p className="text-sm text-stone-400">Loading…</p>}
           {lib && (
             <div>
-              <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">Sets <span className="font-normal normal-case text-stone-400">· {lib.sets.length}</span></p>
+              <p className="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-1">Sets <span className="font-normal normal-case text-stone-400">· {lib.sets.filter((s) => !s.retired).length}{standings ? ` · ${standings.rows.length} of ${standings.cap} Coastal` : ''}</span></p>
               <div className="divide-y divide-stone-100">
-                {lib.sets.map((set) => (
+                {lib.sets.filter((s) => !s.retired).map((set) => {
+                  const st = statsFor(set.name);
+                  return (
                   <div key={set.name} className="py-2">
                     <div className="flex items-start gap-3">
                       <button onClick={() => setOpen(open === set.name ? null : set.name)} className="flex-1 min-w-0 text-left">
-                        <p className="text-sm font-medium text-stone-800">{set.name}</p>
+                        <p className="text-sm font-medium text-stone-800">
+                          {set.name}
+                          {st?.trial && <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700">trial · {st.renders}/{standings.minRenders}</span>}
+                          {standings?.weakest === set.name && <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">weakest</span>}
+                        </p>
                         <p className={`text-xs text-stone-500 mt-0.5 ${open === set.name ? '' : 'line-clamp-2'}`}>{set.setting}</p>
                         {set.styles.length > 0 && <p className="text-[11px] text-stone-400 mt-0.5">{set.styles.join(', ')}</p>}
+                        {st && (
+                          <p className="text-[11px] text-stone-400 mt-0.5">
+                            {st.renders} renders · {st.keep} kept · {st.reject} rejected
+                            {st.checkPass != null && ` · ${Math.round(st.checkPass * 100)}% pass check`}
+                            {st.pins > 0 && ` · ${st.pins} pins, ${st.saves} saves, ${st.clicks} clicks`}
+                          </p>
+                        )}
+                      </button>
+                      <button
+                        onClick={() => onTrySet?.(set.name)}
+                        className="shrink-0 text-xs text-stone-400 hover:text-violet-700"
+                        title="Render one Coastal card with this set"
+                      >
+                        Try
                       </button>
                       <button
                         onClick={() => { setDraft({ ...EMPTY_SET, ...set }); setEditing(set.name); setPhoto(null); }}
                         className="shrink-0 text-xs text-stone-400 hover:text-stone-800"
                       >
                         Edit
+                      </button>
+                      <button
+                        onClick={() => call({ action: 'retire', name: set.name })}
+                        className="shrink-0 text-xs text-stone-400 hover:text-amber-700"
+                        title="Stop using this set (kept in the file, can be restored)"
+                      >
+                        Retire
                       </button>
                       <button
                         onClick={() => call({ action: 'delete', name: set.name })}
@@ -4347,8 +4475,27 @@ function SurrealSetsModal({ onClose }) {
                       </dl>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
+              {lib.sets.some((s) => s.retired) && (
+                <div className="mt-3">
+                  <button onClick={() => setShowRetired((v) => !v)} className="text-xs text-stone-500 hover:text-stone-800">
+                    {showRetired ? '▾' : '▸'} Retired · {lib.sets.filter((s) => s.retired).length}
+                  </button>
+                  {showRetired && (
+                    <div className="divide-y divide-stone-100 mt-1">
+                      {lib.sets.filter((s) => s.retired).map((set) => (
+                        <div key={set.name} className="py-1.5 flex items-center gap-3">
+                          <p className="flex-1 min-w-0 text-xs text-stone-500 truncate">{set.name} <span className="text-stone-400">· retired {set.retired}</span></p>
+                          <button onClick={() => call({ action: 'restore', name: set.name })} className="shrink-0 text-xs text-stone-400 hover:text-stone-800">Restore</button>
+                          <button onClick={() => call({ action: 'delete', name: set.name })} className="shrink-0 text-xs text-stone-400 hover:text-red-600">Delete</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -5440,6 +5587,7 @@ export default function Page() {
   const [imageRulesOpen, setImageRulesOpen] = useState(false);
   const [twistsOpen, setTwistsOpen] = useState(false);
   const [surrealOpen, setSurrealOpen] = useState(false);
+  const [trying, setTrying] = useState(null); // surreal set name being tried (card being added on top)
   const [storyVideoOpen, setStoryVideoOpen] = useState(false);
   const [pinAnalyticsOpen, setPinAnalyticsOpen] = useState(false);
   const [pinHistoryOpen, setPinHistoryOpen] = useState(false); // ☰ → Pin Log (pinLogOpen is the debug panel)
@@ -5820,12 +5968,17 @@ export default function Page() {
     generate(next);
   }
 
-  async function generate(source = filters) {
-    setLoading(true);
+  // append: add the new cards above the ones on screen (Try it on a surreal set idea) instead of replacing them;
+  // they carry their own generatedWith so reshuffle keeps their mode
+  async function generate(source = filters, { append = false, autoAspect } = {}) {
+    // Appending keeps the cards on screen (loading would unmount them)
+    if (!append) setLoading(true);
     setError(null);
-    setRooms([]);
-    setRoomImages({});
-    setBulk(null);
+    if (!append) {
+      setRooms([]);
+      setRoomImages({});
+      setBulk(null);
+    }
 
     const activeFilters = Object.fromEntries(
       Object.entries(source).filter(([k, v]) => {
@@ -5836,7 +5989,8 @@ export default function Page() {
     const nonEmptyHandles = source.featuredProducts.filter(p => p).map(p => p.handle);
     if (nonEmptyHandles.length > 0) activeFilters.featuredProducts = nonEmptyHandles;
     if (mode !== 'standard') activeFilters.mode = mode;
-    setGeneratedWith({ featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle, coastal: !!activeFilters.coastal, scrollStop: !!activeFilters.scrollStop, surreal: !!activeFilters.surreal });
+    const used = { featuredHandles: nonEmptyHandles, lighting: activeFilters.lighting, camera: activeFilters.camera, mode: activeFilters.mode, looseStyle: !!activeFilters.looseStyle, coastal: !!activeFilters.coastal, scrollStop: !!activeFilters.scrollStop, surreal: !!activeFilters.surreal, surrealSet: activeFilters.surrealSet };
+    if (!append) setGeneratedWith(used);
 
     try {
       const res = await fetch('/api/rooms', {
@@ -5847,12 +6001,22 @@ export default function Page() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Unknown error');
       // Stable ids: shot packs insert cards mid-list, and index keys would remount the cards after them
-      setRooms(data.map((r) => ({ ...r, uid: crypto.randomUUID() })));
+      const fresh = data.map((r) => ({ ...r, uid: crypto.randomUUID(), ...(append && { generatedWith: used }), ...(autoAspect && { autoAspect }) }));
+      setRooms((prev) => (append ? [...fresh, ...prev] : fresh));
     } catch (err) {
       setError(err.message);
     } finally {
-      setLoading(false);
+      if (!append) setLoading(false);
     }
+  }
+
+  // Surreal Sets → Try it: one Coastal surreal card with that set (or idea), added on top, rendering a 2:3 right away
+  async function trySurrealSet(name) {
+    setSurrealOpen(false);
+    setTrying(name);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    await generate({ ...filters, coastal: '1', surreal: '1', count: '1', surrealSet: name }, { append: true, autoAspect: '2:3' });
+    setTrying(null);
   }
 
   return (
@@ -6898,11 +7062,13 @@ export default function Page() {
         </div>
       )}
 
+      {trying && <p className="mb-4 text-sm text-violet-700">🪐 Building a card for &ldquo;{trying}&rdquo;…</p>}
+
       {/* Room cards */}
       {!loading && rooms.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {rooms.map((room, i) => (
-            <RoomCard key={room.uid} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} generatedWith={generatedWith} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards}
+            <RoomCard key={room.uid} room={room} mode={mode} combinationNames={combinationNames} accessoriesList={accessoriesList} generatedWith={room.generatedWith ?? generatedWith} pinterestConnected={!!(pinterestStatus?.connected && pinterestStatus?.valid !== false)} pinterestBoard={pinterestBoard || null} pinterestBoards={pinterestBoards}
                 onPinterestBoardsChange={setPinterestBoards} onPinSavedForLater={fetchSavedPins} onPinterestAuthError={fetchPinterestStatus} pinLog={pinLog}
               bulkRequest={bulk && (!bulk.uids || bulk.uids.has(room.uid)) ? { id: bulk.id, aspect: bulk.aspect } : null}
               onImage={(img) => setRoomImages((m) => ({ ...m, [room.uid]: img }))}
@@ -6938,7 +7104,7 @@ export default function Page() {
 
       {imageRulesOpen && <ImageRulesModal onClose={() => setImageRulesOpen(false)} />}
       {twistsOpen && <TwistsModal onClose={() => setTwistsOpen(false)} />}
-      {surrealOpen && <SurrealSetsModal onClose={() => setSurrealOpen(false)} />}
+      {surrealOpen && <SurrealSetsModal onClose={() => setSurrealOpen(false)} onTrySet={trySurrealSet} />}
       {storyVideoOpen && <StoryVideoModal onClose={() => setStoryVideoOpen(false)} />}
       {pinAnalyticsOpen && <PinAnalyticsModal onClose={() => setPinAnalyticsOpen(false)} />}
       {pinHistoryOpen && <PinLogModal onClose={() => setPinHistoryOpen(false)} />}

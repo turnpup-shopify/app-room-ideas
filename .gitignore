@@ -42,3 +42,6 @@ crops/
 render-log.json
 pin-analytics.json
 pin-analytics.partial.json
+
+# Daily Coastal surreal set ideas (lib/surrealIdeas.js)
+surreal-ideas.json
