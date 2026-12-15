@@ -4456,6 +4456,7 @@ function SurrealSetsModal({ onClose, onTrySet }) {
                       <button onClick={() => setOpen(open === set.name ? null : set.name)} className="flex-1 min-w-0 text-left">
                         <p className="text-sm font-medium text-stone-800">
                           {set.name}
+                          {set.benchmark && <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800" title="New ideas are written to match this set's realism">★ benchmark</span>}
                           {st?.trial && <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-700">trial · {st.renders}/{standings.minRenders}</span>}
                           {standings?.weakest === set.name && <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">weakest</span>}
                         </p>

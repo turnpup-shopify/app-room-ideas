@@ -1,8 +1,9 @@
 # Surreal sets
 
-Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living space you could move into, shaped by one natural feature (carved from a chalk cliff, opening onto a canyon pond, half-buried in a dune), indoors and outdoors blending into each other. The featured products furnish it. One "## Name" section per set, optionally scoped with "(styles: Coastal, Rustic)" on the line under the name, then one "- Field: value" line per field. Fields: Setting, Placement, Lived-in details, Lighting, Color grade, Camera, Materials.
+Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living space you could move into, shaped by one natural feature (carved from a chalk cliff, opening onto a canyon pond, half-buried in a dune), indoors and outdoors blending into each other. The featured products furnish it. One "## Name" section per set, optionally scoped with "(styles: Coastal, Rustic)" on the line under the name, optionally "(benchmark)" on a set the owner holds up as the standard for new ideas, then one "- Field: value" line per field. Fields: Setting, Placement, Lived-in details, Lighting, Color grade, Camera, Materials.
 
 ## Chalk cliff villa
+(benchmark)
 - Setting: A small oceanside house that seems carved out of chalky white stone, its terrace opening straight onto layered white limestone cliffs that fold down into a calm sea. Built-in plaster stairs climb the outside wall to the roof, a deep-set window has a linen curtain stirring in the breeze, and a plunge pool is cut into the stone floor of the terrace.
 - Placement: The hero piece sits on the stone terrace between the house wall and the plunge pool, turned toward the sea.
 - Lived-in details: A newspaper left open on the crossword with a pencil, two tall terracotta amphorae against the wall, a small wooden crate used as a side table.
