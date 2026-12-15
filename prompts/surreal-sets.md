@@ -96,6 +96,7 @@ Surreal but liveable homes for Surreal mode (lib/surreal.js): a real living spac
 
 ## Scallop shell vault
 (styles: Coastal)
+(retired: 2026-12-15)
 - Setting: A beach house living room whose ceiling is a single huge ribbed scallop-shell vault in pearly plaster, its ribs fanning down to the floor, the open front of the shell facing a pale beach and the sea.
 - Placement: The hero piece sits under the center of the vault, where the ribs converge behind it.
 - Lived-in details: A beach towel folded on a plaster ledge, a bowl of peaches, a straw sun hat.
