@@ -931,6 +931,7 @@ function RoomCard({ room, mode, combinationNames = [], accessoriesList = [], gen
           twistInvented: !!scene?.twist && twistInvented,
           scrollStop: !!scene?.scroll_stop,
           surreal: scene?.surreal || null,
+          surrealMix: scene?.surreal_mix || null,
           products: activeProducts.filter((p) => selectedIds.has(p.id)),
           ...extra,
         }),
@@ -4196,7 +4197,7 @@ const TipLine = ({ children }) => <span className="block mt-1 pl-2.5 -indent-2.5
 
 // ─── Surreal sets (☰ → Surreal Sets) ─────────────────────────────────────────
 
-const EMPTY_SET = { name: '', styles: [], setting: '', placement: '', life: '', lighting: '', color_grade: '', camera: '', materials: '' };
+const EMPTY_SET = { name: '', styles: [], setting: '', region: '', placement: '', life: '', lighting: '', color_grade: '', camera: '', materials: '' };
 
 function SurrealSetsModal({ onClose, onTrySet }) {
   const [lib, setLib] = useState(null); // { sets, standings, ideas, fields, styles }
