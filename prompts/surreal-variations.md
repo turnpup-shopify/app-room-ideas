@@ -1,6 +1,6 @@
 # Surreal variations
 
-Light, camera, and lived-in details for Surreal mode (lib/surreal.js), mixed into whatever set is picked so one set doesn't render as the same picture every time. Each render keeps the set's own value about a third of the time and otherwise draws one line per section, weighted by keep/reject, with lines from the last 10 surreal renders stepping back and no two rooms in a run sharing one. One "- Name: text" line each; Light lines add "| Grade: ..." for the color grade that goes with them. Keep everything physically real: no fog or haze around the furniture, nothing on the lens, nothing sitting on a seat.
+Light, camera, lived-in details, an architectural feature, and an accent surface for Surreal mode (lib/surreal.js), mixed into whatever set is picked so one set doesn't render as the same picture every time. Each render keeps the set's own light, camera, and details about a third of the time (Architecture and Surfaces are added on most renders) and otherwise draws one line per section, weighted by keep/reject, with lines from the last 10 surreal renders stepping back and no two rooms in a run sharing one. One "- Name: text" line each; Light lines add "| Grade: ..." for the color grade that goes with them. Keep everything physically real: no fog or haze around the furniture, nothing on the lens, nothing sitting on a seat.
 
 ## Light
 - Overcast: Soft, bright overcast daylight from the open side, no direct sun, gentle real shadows under the furniture | Grade: Quiet and matte, cool neutral, the place's colors slightly muted so the hero piece reads clearly
@@ -39,3 +39,41 @@ Light, camera, and lived-in details for Surreal mode (lib/surreal.js), mixed int
 - Prints: A film camera and a few photo prints laid out on a ledge
 - Bread: A loaf of bread on a board with a knife, a jar of honey, on a built-in ledge
 - Bucket and spade: A child's bucket and spade by the door, a little sand tracked in
+
+## Architecture
+- Floating stair: A cantilevered stair of thick slabs climbs one wall with no railing, each tread casting its own shadow
+- Spiral stair: A narrow plaster spiral stair winds up in a corner through a round opening in the ceiling
+- Sunken floor: The living area sits two wide steps down in a sunken floor, a low built-in ledge running around its edge
+- Steel window grid: One wall is a tall steel-framed window divided into a grid of small square panes
+- Slot window: A long, low horizontal slot window at sitting height frames just a strip of the view
+- Oculus: A round oculus open to the sky is cut into the ceiling
+- Wall cutouts: A thick wall is pierced by a few square cutouts at different heights, the view showing through each
+- Deep window recess: A window set deep in a very thick wall, its recess big enough to sit in, left empty
+- Pivot door: A huge pivoting door of solid wood stands half open on its center pin
+- Enfilade: A line of three doorways one behind another, each a different size, leads the eye through the house
+- Inner courtyard: A small open-air courtyard with one tree is visible through an interior glass wall
+- Gallery above: A half-level gallery with a low solid parapet overlooks the room
+- Built-in niches: One wall is a grid of deep built-in niches holding a few pieces of pottery
+- Clerestory: A band of clerestory windows runs high under a timber-beamed ceiling
+- Rafters: The ceiling is a steep pitch of exposed timber rafters
+- Fin screen: A screen of slender vertical fins outside the glass casts striped shadows into the room
+- Breeze blocks: One wall is patterned breeze blocks letting light and air through
+- Pass-through: A wide square opening in the back wall looks into a kitchen with a stone counter
+- Stepped wall: A plaster wall steps back in tiers like a terraced hillside, each tier a shelf
+- Lattice screen: A carved wooden lattice screen partly divides the room, light coming through its pattern
+
+## Surfaces
+- Board-formed concrete: One wall of board-formed concrete with the wood grain of its forms printed in it
+- Rammed earth: One wall of rammed earth in soft horizontal bands of ochre, rust, and sand
+- Dry stone: One wall of dry-stacked flat stones with no mortar
+- Green zellige: One wall of glossy handmade zellige tile in deep bottle green
+- Terrazzo: A terrazzo floor with large chips of stone in cream, rust, and gray
+- Charred timber: One wall of charred black timber boards with a soft alligator texture
+- Oxblood plaster: One wall of polished Venetian plaster in deep oxblood red
+- Limewashed brick: One wall of old brick washed in pale lime, the brick showing through
+- Glass block: One wall of glass blocks turning the light outside soft and rippled
+- Painted paneling: Wide painted wood paneling in a muted slate blue on the walls
+- Basalt floor: A floor of large honed black basalt tiles
+- Tadelakt: Walls of smooth burnished tadelakt in warm clay pink
+- Cork: One wall of warm brown cork panels
+- Checkerboard: A floor of large checkerboard stone tiles in cream and soft charcoal
