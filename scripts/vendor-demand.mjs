@@ -51,7 +51,7 @@ if (JSON_OUT) {
 const units = (r) => `${r.unitsOut}${r.capped ? '+' : ''}`;
 const notes = (r) => r.notes.join(' / ');
 log(`\nUttermost demand, ${report.from} → ${report.to} (${report.snapshots} snapshots over ${report.days} days)`);
-log('Units = summed day-over-day warehouse drops across EC/WC/TX for all dealers. "+" = stock sat at the 50 cap on most days, so real sales are higher.\n');
+log('Units = summed day-over-day warehouse drops across EC/WC/TX for all dealers, whole history. /wk = last 28 days, in-stock days only (ranked by it). "+" = stock sat at the 50 cap on most days, so real sales are higher.\n');
 
 log('Top sellers you carry');
 table(report.topCarried, [['Units', units], ['/wk', (r) => r.perWeek], ['Vendor stock', (r) => r.vendorStock], ['Your stock', (r) => r.product.qty], ['Type', (r) => r.product.productType], ['Product', (r) => r.product.title]]);

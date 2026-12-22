@@ -179,14 +179,18 @@ function decorHeight(product) {
  * tall ones on the floor.
  */
 function styledWith(decorProducts, furnitureProducts = []) {
-  const surface = furnitureProducts.find((p) => SURFACE_FURNITURE.test(p.productType || ''));
+  const surface = furnitureProducts.find(isSurface);
+  // With no table, the model sets decor on the featured seat unless told where else it goes
+  const seat = !surface && furnitureProducts.find((p) => SEAT_FURNITURE.test(p.productType || ''));
   const table = decorProducts.filter((p) => !isFloorDecor(p)).map(describeProduct);
   const floor = decorProducts.filter(isFloorDecor).map(describeProduct);
   const parts = [];
   if (table.length) {
     parts.push(surface
       ? `${table.map(withArticle).join(' and ')} as tabletop decor on top of the featured ${typeName(surface)} (never on the floor, a seat, or another table)`
-      : `${table.map(withArticle).join(' and ')} as tabletop decor on a side table, console, counter, or shelf near them (never on the floor or on a seat, stool, or bench; add a simple low table if the scene has none)`);
+      : seat
+        ? `${table.map(withArticle).join(' and ')} as tabletop decor on a small side table set beside the ${typeName(seat)} (never on the ${typeName(seat)} itself, another seat, or the floor)`
+        : `${table.map(withArticle).join(' and ')} as tabletop decor on a side table, console, counter, or shelf near them (never on the floor or on a seat, stool, or bench; add a simple low table if the scene has none)`);
   }
   if (floor.length) parts.push(`${floor.map(withArticle).join(' and ')} standing on the floor beside them`);
   return parts.length ? `styled with ${parts.join(', and ')}` : '';
@@ -200,7 +204,10 @@ function parseDims(dimensions) {
   const w = n('W') ?? n('Dia'), h = n('H'); // lamps give a shade diameter instead of a width
   return w || h ? { w, h } : null;
 }
-const SURFACE_FURNITURE = /table|console|desk|dresser|sideboard|buffet|credenza|cabinet|chest|nightstand|bookcase|shel(f|ves)|etagere|bench/i;
+const SURFACE_FURNITURE = /table|console|desk|dresser|sideboard|buffet|credenza|cabinet|chest|nightstand|bookcase|shel(f|ves)|etagere/i; // never a bench: decor on a seat breaks the image rules
+// "Table Lamps" contains "table" but holds nothing
+const isSurface = (p) => SURFACE_FURNITURE.test(p.productType || '') && !/lamp|light/i.test(p.productType || '');
+const SEAT_FURNITURE = /bench|chair|sofa|settee|loveseat|ottoman|pouf|stool|banquette|daybed|chaise/i;
 function typeName(p) {
   const t = (p.productType || 'piece').toLowerCase().replace(/ies$/i, 'y').replace(/(ch|sh|x|ss)es$/i, '$1').replace(/s$/i, '');
   return GENERIC_TYPES.has(t) && p.title ? p.title : t;
@@ -229,7 +236,7 @@ function scaleNote(products) {
   // The biggest featured piece (front area) anchors the comparisons: the sofa, not the floor lamp
   const area = (x) => (x.d.w || x.d.h) * x.d.h;
   const anchor = items.filter((x) => !x.p.accessory).sort((a, b) => area(b) - area(a))[0] || items[0];
-  const top = SURFACE_FURNITURE.test(anchor.p.productType || '') && anchor.d.w ? anchor.d.w : null;
+  const top = isSurface(anchor.p) && anchor.d.w ? anchor.d.w : null;
   const parts = [`the ${anchor.name} is ${anchor.d.w && !top ? `${anchor.d.w} in wide and ` : ''}${anchor.d.h} in tall, ${heightWord(anchor.d.h)}${top ? `, with a top ${top} in across` : ''}`];
   for (const x of items) {
     if (x === anchor) continue;
@@ -5191,7 +5198,7 @@ function VendorDemandModal({ state, onClose, onSync, onMakeRoom }) {
               <h2 className="text-lg font-semibold text-stone-900">Vendor Demand</h2>
               <p className="text-xs text-stone-500 mt-0.5">
                 {data?.ready
-                  ? `Uttermost sell-through from ${data.snapshots} daily inventory feeds, ${data.from} to ${data.to}. Units are day-over-day warehouse drops across all dealers; "+" means stock sat at the 50 cap, so real sales are higher.`
+                  ? `Uttermost sell-through from ${data.snapshots} daily inventory feeds, ${data.from} to ${data.to}. Units are day-over-day warehouse drops across all dealers over that whole span; /wk is the last 28 days, counting only days the item had stock, and lists are ranked by it. "+" means stock sat at the 50 cap, so real sales are higher.${data.syncError ? ` Couldn't fetch newer days: ${data.syncError}` : ''}`
                   : 'Estimated Uttermost sell-through from the daily inventory feed emails.'}
               </p>
             </div>
