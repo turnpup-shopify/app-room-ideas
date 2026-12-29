@@ -5561,6 +5561,24 @@ function TagInput({ tags, onChange, placeholder }) {
 }
 
 // ─── Main page ────────────────────────────────────────────────────────────────
+
+// Filter bar starting values (and what Clear returns to): 3 rooms of 1 product, Coastal + Surreal on
+const DEFAULT_FILTERS = {
+  designStyle: '',
+  roomType: '',
+  roomName: '',
+  lighting: '',
+  camera: '',
+  count: '3',
+  productCount: 1,
+  looseStyle: '', // '1' = slots can use other styles' products (see buildRooms)
+  coastal: '1', // '1' = Coastal mode: every room blends Coastal with its own style
+  scrollStop: '', // '1' = Scroll stopper mode: dramatic light, rich grade, feed-first camera (lib/scrollStop.js)
+  surreal: '1', // '1' = Surreal mode: the products in a fantasy set instead of a room (lib/surreal.js)
+  featuredProducts: [null, null, null],
+};
+const defaultFilters = () => ({ ...DEFAULT_FILTERS, featuredProducts: [null, null, null] });
+
 export default function Page() {
   const [mode, setMode] = useState('standard'); // 'standard' | 'fantasy' | 'pinterest'
   const [rooms, setRooms] = useState([]);
@@ -5576,20 +5594,7 @@ export default function Page() {
   const [accessoriesList, setAccessoriesList] = useState([]);
   const [roomNameOptions, setRoomNameOptions] = useState([]);
   const [generatedWith, setGeneratedWith] = useState({}); // filters used for the rooms on screen
-  const [filters, setFilters] = useState({
-    designStyle: '',
-    roomType: '',
-    roomName: '',
-    lighting: '',
-    camera: '',
-    count: '',
-    productCount: 3,
-    looseStyle: '', // '1' = slots can use other styles' products (see buildRooms)
-    coastal: '', // '1' = Coastal mode: every room blends Coastal with its own style
-    scrollStop: '', // '1' = Scroll stopper mode: dramatic light, rich grade, feed-first camera (lib/scrollStop.js)
-    surreal: '', // '1' = Surreal mode: the products in a fantasy set instead of a room (lib/surreal.js)
-    featuredProducts: [null, null, null],
-  });
+  const [filters, setFilters] = useState(defaultFilters);
 
   // ── Hamburger menu ──────────────────────────────────────────────────────────
   const [menuOpen, setMenuOpen] = useState(false);
@@ -5930,12 +5935,12 @@ export default function Page() {
   }
 
   function clearFilters() {
-    setFilters({ designStyle: '', roomType: '', roomName: '', lighting: '', camera: '', count: '', productCount: 3, looseStyle: '', coastal: '', scrollStop: '', surreal: '', featuredProducts: [null, null, null] });
+    setFilters(defaultFilters());
   }
 
   const hasActiveFilters =
-    !!(filters.designStyle || filters.roomType || filters.roomName || filters.lighting || filters.camera || filters.count || filters.looseStyle || filters.coastal || filters.scrollStop || filters.surreal || filters.featuredProducts.some(p => p)) ||
-    filters.productCount !== 3;
+    filters.featuredProducts.some(p => p) ||
+    Object.keys(DEFAULT_FILTERS).some((k) => k !== 'featuredProducts' && filters[k] !== DEFAULT_FILTERS[k]);
 
   async function loadSuggestions(refresh = false) {
     setSuggestions((s) => ({ ...s, loading: true, error: null }));
