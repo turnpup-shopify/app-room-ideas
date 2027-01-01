@@ -137,7 +137,9 @@ Column mapping (raw CSV header → scene object key):
 - `styles` (col K) → `scene.style_tags`
 - `rooms` (col L) → `scene.room_type`
 
-The CSV is cached in `lib/promptBuilder.js` with a 5-minute TTL. Blank rows are dropped on load, so each scene keeps `dataRow` (its position under the header) and that is what `/api/sync-scene` receives as `rowIndex`. `clearScenesCache()` is exported and called by `/api/sync-scene` after writing changes back to the sheet.
+The CSV is cached in `lib/promptBuilder.js` with a 5-minute TTL and fetched with a cache-busting param (the published link otherwise serves copies several edits old). Blank rows are dropped on load, so each scene keeps `dataRow` (its position under the header) and that is what `/api/sync-scene` receives as `rowIndex`. `clearScenesCache()` is exported and called by `/api/sync-scene` after writing changes back to the sheet.
+
+**Fill in tags** (`lib/sceneAutoTag.js`, `/api/scenes/autotag`, `UntaggedScenesBanner` in `app/page.jsx`): a row with a description but no `room_name` (dropped by `fetchScenes`), no styles, or no rooms is never picked, so the page shows a banner listing them. One click has Claude (`SCENE_TAG_MODEL`, default `claude-sonnet-5-5`) name and tag them from their description (styles from `STYLE_NAMES`, rooms from the sheet's col L values) and writes only the blank cells through `GOOGLE_SHEETS_SCRIPT_URL`. `fetchSceneRows()` returns every non-blank row including unnamed ones; written cells are overlaid on blank CSV cells for 20 minutes (`overlaySceneFill()`, on `globalThis`) so a stale CSV can't offer the same rows again.
 
 ### Shopify data model
 

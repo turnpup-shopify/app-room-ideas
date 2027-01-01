@@ -5579,6 +5579,55 @@ const DEFAULT_FILTERS = {
 };
 const defaultFilters = () => ({ ...DEFAULT_FILTERS, featuredProducts: [null, null, null] });
 
+function UntaggedScenesBanner({ scenes, fill, onFill, onDismiss }) {
+  const label = (field) => ({ room_name: 'name', styles: 'styles', rooms: 'room types' }[field]);
+  return (
+    <div className="mb-8 p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900">
+      {scenes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex-1 min-w-[16rem]">
+            <span className="font-medium">
+              {scenes.length} scene{scenes.length === 1 ? '' : 's'} in the sheet {scenes.length === 1 ? 'is' : 'are'} missing tags, so {scenes.length === 1 ? 'it isn\'t' : 'they aren\'t'} used.
+            </span>
+            <ul className="mt-1 text-amber-800">
+              {scenes.map((s) => (
+                <li key={s.dataRow}>
+                  {s.room_name || <span className="italic">Unnamed: {s.details}…</span>} · no {s.missing.map(label).join(', ')}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <button
+            onClick={onFill}
+            disabled={fill?.running}
+            className="px-4 py-2 bg-amber-900 text-white font-medium rounded-lg hover:bg-amber-800 disabled:opacity-50 transition-colors"
+          >
+            {fill?.running ? 'Filling in…' : 'Fill in tags'}
+          </button>
+        </div>
+      )}
+      {fill?.error && <div className="mt-2 text-red-700">{fill.error}</div>}
+      {fill?.results && (
+        <div className={scenes.length > 0 ? 'mt-3 pt-3 border-t border-amber-200' : ''}>
+          <div className="flex items-start gap-3">
+            <ul className="flex-1 space-y-0.5">
+              {fill.results.map((r) => (
+                <li key={r.dataRow}>
+                  {r.error
+                    ? <span className="text-red-700">✕ {r.room_name}: {r.error}</span>
+                    : <>✓ <span className="font-medium">{r.room_name}</span>{r.written.styles && ` · ${r.written.styles}`}{r.written.rooms && ` · ${r.written.rooms}`}</>}
+                </li>
+              ))}
+            </ul>
+            <button onClick={onDismiss} className="text-amber-700 hover:text-amber-900" aria-label="Dismiss">✕</button>
+          </div>
+          <div className="mt-1 text-xs text-amber-700">Written to the sheet. Change any tag there if it's off.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Page() {
   const [mode, setMode] = useState('standard'); // 'standard' | 'fantasy' | 'pinterest'
   const [rooms, setRooms] = useState([]);
@@ -5896,6 +5945,36 @@ export default function Page() {
     loadOptions();
     return () => { cancelled = true; clearTimeout(timer); };
   }, []);
+
+  // Sheet rows missing a name, styles, or room types are never picked: offer a one-click fill
+  const [untaggedScenes, setUntaggedScenes] = useState([]);
+  const [sceneFill, setSceneFill] = useState(null); // { running } | { results } | { error }
+
+  useEffect(() => {
+    fetch('/api/scenes/autotag').then((r) => r.json())
+      .then((data) => setUntaggedScenes(data.scenes ?? []))
+      .catch((err) => console.warn('[autotag] Check failed:', err.message));
+  }, []);
+
+  async function fillSceneTags() {
+    setSceneFill({ running: true });
+    try {
+      const data = await fetch('/api/scenes/autotag', { method: 'POST' }).then((r) => r.json());
+      if (data.error) throw new Error(data.error);
+      setSceneFill({ results: data.results });
+      const failed = new Set(data.results.filter((r) => r.error).map((r) => r.dataRow));
+      setUntaggedScenes((list) => list.filter((s) => failed.has(s.dataRow)));
+      // New names and tags go straight into the filter dropdowns
+      const options = await fetch('/api/options').then((r) => r.json());
+      if (options.scenesLoaded !== false) {
+        setStyleOptions(options.styles ?? []);
+        setRoomTypeOptions(options.roomTypes ?? []);
+        setRoomNameOptions(options.roomNames ?? []);
+      }
+    } catch (err) {
+      setSceneFill({ error: err.message });
+    }
+  }
 
   function createAllImages(aspect) {
     setBulkMenuOpen(false);
@@ -7092,6 +7171,16 @@ export default function Page() {
           </div>
         )}
       </div>
+
+      {/* Untagged scene rows */}
+      {(untaggedScenes.length > 0 || sceneFill?.results || sceneFill?.error) && (
+        <UntaggedScenesBanner
+          scenes={untaggedScenes}
+          fill={sceneFill}
+          onFill={fillSceneTags}
+          onDismiss={() => setSceneFill(null)}
+        />
+      )}
 
       {/* Error */}
       {error && (
